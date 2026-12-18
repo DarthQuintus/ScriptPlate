@@ -1,4 +1,4 @@
-# 🔥 Kcal Deficit Widget
+# 🔥 ScriptPlate
 
 **See at a glance whether you are in a calorie deficit – right on your home screen, without opening an app.**
 
@@ -45,14 +45,14 @@ Open the app once afterwards, so its folder in iCloud Drive is created.
 Choose one of the two ways:
 
 **a) Save the file** (no copying)
-1. Open [**Kcal-Widget.js**](Kcal-Widget.js) on your iPhone and tap the **download** button.
+1. Open [**ScriptPlate-Widget.js**](ScriptPlate-Widget.js) on your iPhone and tap the **download** button.
 2. Tap **Share** → **Save to Files** → **iCloud Drive › Scriptable** → **Save**.
 
 **b) Copy and paste**
-1. Open [**Kcal-Widget.js**](Kcal-Widget.js) on your iPhone, tap **Raw**, select all and copy.
-2. In Scriptable, tap **+** at the top right, paste the text and name the script `Kcal-Widget`.
+1. Open [**ScriptPlate-Widget.js**](ScriptPlate-Widget.js) on your iPhone, tap **Raw**, select all and copy.
+2. In Scriptable, tap **+** at the top right, paste the text and name the script `ScriptPlate-Widget`.
 
-✅ **Kcal-Widget** now appears in Scriptable.
+✅ **ScriptPlate-Widget** now appears in Scriptable.
 For a German widget, change `LANGUAGE = "en"` to `LANGUAGE = "de"` at the top of the script.
 
 ### 3. Add the "Kcal Deficit" shortcut
@@ -91,7 +91,7 @@ Do not use a time-of-day automation: Health data cannot be read while the iPhone
 1. Long-press an empty spot on the home screen → **Edit** → **Add Widget**.
 2. Search for **Scriptable** and choose the **medium** size (small, large and lock screen widgets work too).
 3. Long-press the new widget → **Edit Widget**:
-   - **Script:** `Kcal-Widget`
+   - **Script:** `ScriptPlate-Widget`
    - **When Interacting:** `Open App`
 
 🎉 **Done!** From now on the widget updates every time you log a meal.
@@ -100,7 +100,7 @@ Do not use a time-of-day automation: Health data cannot be read while the iPhone
 
 ## Adjust it to you
 
-Open the script **Kcal-Widget** in Scriptable. At the very top are the settings. These are the only lines you might want to change:
+Open the script **ScriptPlate-Widget** in Scriptable. At the very top are the settings. These are the only lines you might want to change:
 
 ```javascript
 const LANGUAGE = "en";            // "en" or "de"

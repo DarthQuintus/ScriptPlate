@@ -1,6 +1,6 @@
 # Technical details
 
-This page explains how the Kcal Deficit Widget works internally. For installation, see the [README](../README.md).
+This page explains how the ScriptPlate widget works internally. For installation, see the [README](../README.md).
 
 ## Architecture
 

@@ -4,7 +4,7 @@ Kcal Deficit
 Reads the last 7 completed days from Apple Health, calculates the daily
 averages (expenditure, intake, macros), adds the current weight and today's
 totals, and saves everything as iCloud Drive/Scriptable/kcal.json for the
-Scriptable widget (Kcal-Widget.js).
+Scriptable widget (ScriptPlate-Widget.js).
 
 Build with build.py in this folder (runs Cherri, see README):
     python3 build.py "Kcal Deficit.cherri"

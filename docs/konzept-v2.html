@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScriptPlate Konzept</title>
+<meta name="claude:search" content="Konzept und Fahrplan für ScriptPlate, eine Kalorien-App in Scriptable und ScriptX: Mahlzeiten-Log mit Namen in iCloud, Apple Health als Hauptablage, ein langsamer Health-Abgleich nur beim ersten Eintrag des Tages. Mit App-Mockup im Stil des ScriptPlate-Widgets, Dateiformat, Kurzbefehl-Skizze, Funktionsliste, sechs flammenden Icon-Entwürfen und einem Fahrplan in sechs Schritten.">
+<style>
+:root{color-scheme:dark;--bg:#000;--card:#1c1c1e;--card2:#2c2c2e;--ink:#fff;--sub:#98989d;--line:#38383a;--green:#30d158;--orange:#ff9f0a;--red:#ff453a;--yellow:#ffd60a;--lime:#b5e655;
+--round:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.alt{background:#0b0b0c}
+.in{max-width:1180px;margin-inline:auto}
+h1{font:800 clamp(34px,5vw,50px)/1.05 var(--round);margin:0 0 16px}
+h2{font:700 clamp(26px,3.4vw,36px)/1.1 var(--round);margin:0 0 14px}
+h3{font:700 19px/1.3 var(--round);margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.sub{color:var(--sub)}
+.small{font-size:13px;color:var(--sub)}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;color:#e5e5ea;overflow-wrap:anywhere}
+.scroll{display:flex;gap:8px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:#0b0b0c}
+.scroll a{flex:none;color:var(--sub);text-decoration:none;padding:8px 12px;border-radius:99px;background:var(--card);font-size:14px}
+.scroll a:hover,.scroll a:focus-visible{color:#fff;outline:2px solid var(--green)}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(24px,4vw,56px);align-items:center}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+.verdict{font:600 20px/1.4 var(--round);margin-bottom:18px;max-width:42ch}
+.verdict b{color:var(--green)}
+.todo{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.todo li{background:var(--card);border-radius:16px;padding:12px 16px}
+.todo b{display:block;font-family:var(--round)}
+.brand{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.brand svg{width:64px;height:64px}
+.brand span{font:800 22px var(--round)}
+/* phone */
+.phone{justify-self:center;width:min(360px,100%);background:#0d0d0e;border:10px solid #2a2a2c;border-radius:48px;padding:18px 14px 20px;box-shadow:0 30px 60px -20px #000,0 0 0 1px #444 inset}
+.notch{width:96px;height:26px;background:#000;border-radius:20px;margin:-4px auto 12px}
+.w{background:var(--card);border-radius:22px;padding:14px 16px}
+.wh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:700 14px var(--round)}
+.wh span{font:400 11px system-ui;color:var(--sub)}
+.big{font:800 46px/1 var(--round);color:var(--green);margin-top:8px}
+.bigl{font-size:12px;color:var(--sub)}
+.budget{margin-top:12px;height:10px;border-radius:9px;background:#3a3a3c;overflow:hidden}
+.budget i{display:block;height:100%;width:65%;background:linear-gradient(90deg,var(--green),var(--lime));border-radius:9px}
+.bl{display:flex;justify-content:space-between;font-size:12px;color:var(--sub);margin-top:5px}
+.bl b{color:#fff;font-family:var(--round)}
+.seg{display:flex;background:var(--card);border-radius:10px;padding:3px;margin:14px 0 10px;font-size:13px}
+.seg span{flex:1;text-align:center;padding:5px;border-radius:8px;color:var(--sub)}
+.seg .on{background:#48484a;color:#fff;font-weight:600}
+.meal{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;background:var(--card);border-radius:16px;padding:10px 12px;margin-bottom:8px}
+.meal .t{font:600 12px var(--round);color:var(--sub)}
+.meal .n{font-weight:600;font-size:14px;line-height:1.25}
+.meal .k{font:700 16px var(--round);text-align:right}
+.meal .k small{display:block;font:400 10px system-ui;color:var(--orange)}
+.meal .m{grid-column:2/4;display:flex;gap:10px;font-size:12px;color:var(--sub);align-items:center}
+.meal .m b{color:#fff;font-family:var(--round);font-weight:600}
+.dot{margin-left:auto;font-size:11px;display:flex;align-items:center;gap:5px}
+.dot::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--orange)}
+.dot.h::before{background:var(--green)}
+.add{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:12px;background:var(--green);color:#000;font:700 16px var(--round);border-radius:16px;padding:12px}
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:20px}
+@media(max-width:820px){.flow{grid-template-columns:minmax(0,1fr)}}
+.node{background:var(--card);border-radius:18px;padding:14px}
+.node h3{font-size:16px}
+.node p{font-size:14px;color:var(--sub);margin:0}
+.node.hl{outline:2px solid var(--green)}
+.node.health{background:linear-gradient(160deg,#3a1418,#1c1c1e 70%)}
+.tag{display:inline-block;font-size:12px;border-radius:99px;padding:2px 8px;background:#3a3a3c;margin-top:8px;color:#fff}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:22px}
+@media(max-width:820px){.cmp{grid-template-columns:minmax(0,1fr)}}
+.steps{background:var(--card);border-radius:20px;padding:16px 18px}
+.steps ol{margin:8px 0 0;padding-left:20px}
+.steps li{margin:4px 0;font-size:15px}
+.slow{color:var(--orange)}
+.fast{color:var(--green)}
+.rule{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:20px}
+.rule div{background:var(--card);border-radius:18px;padding:16px}
+.rule h3{font-size:17px}
+.rule p{font-size:15px;color:#d1d1d6;margin:0}
+pre{background:#111113;border:1px solid var(--line);border-radius:14px;padding:16px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;margin:0}
+.code{position:relative;margin-top:16px}
+.copy{position:absolute;top:8px;right:8px;background:var(--card2);color:#fff;border:0;border-radius:10px;padding:8px 14px;min-height:36px;font:600 14px system-ui;cursor:pointer}
+.copy:focus-visible{outline:2px solid var(--green)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--sub);font-weight:600;font-size:13px}
+/* mac */
+.mac{background:#232325;border-radius:14px;border:1px solid #444;overflow:hidden;box-shadow:0 20px 50px -20px #000}
+.mbar{display:flex;gap:7px;padding:10px 12px;background:#2c2c2e;align-items:center;font-size:13px;color:var(--sub)}
+.mbar i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.mbar i+i{background:#febc2e}.mbar i+i+i{background:#28c840}
+.mbar span{margin-left:10px}
+.mbody{padding:16px;display:grid;gap:10px}
+.bubble{background:var(--card2);border-radius:14px;padding:10px 12px;font-size:14px}
+.bubble.me{background:#0a3d1e;justify-self:end;max-width:85%}
+.drop{border:1.5px dashed #5a5a5e;border-radius:14px;padding:12px;font-size:13px;color:var(--sub);text-align:center}
+.res{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center}
+.res div{background:var(--card);border-radius:10px;padding:6px}
+.res b{display:block;font:700 18px var(--round)}
+.res span{font-size:12px;color:var(--sub)}
+/* menu */
+.menu{background:#2c2c2e;border-radius:16px;overflow:hidden;max-width:340px}
+.menu div{padding:12px 16px;border-bottom:1px solid #3a3a3c;font-size:16px;color:#0a84ff}
+.menu div:first-child{color:var(--sub);font-size:13px;text-align:center}
+.menu .new{color:var(--green);font-weight:600}
+/* icons */
+.icons{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin-top:20px}
+.ic{background:var(--card);border-radius:20px;padding:18px;display:grid;gap:10px;align-content:start}
+.ic .row{display:flex;align-items:flex-end;gap:14px}
+.ic svg.l{width:128px;height:128px;filter:drop-shadow(0 8px 16px #000)}
+.ic svg.s{width:40px;height:40px}
+.ic svg.xs{width:24px;height:24px}
+.ic h3{margin:0}
+.ic p{font-size:14px;color:#d1d1d6;margin:0}
+.ic.top{outline:2px solid var(--green)}
+.pick{justify-self:start;font-size:12px;background:var(--green);color:#000;border-radius:99px;padding:2px 9px;font-weight:700}
+.fam{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:22px;background:#0f0f10;border-radius:20px;padding:16px}
+.fam figure{margin:0;text-align:center;font-size:13px;color:var(--sub)}
+.fam svg{width:84px;height:84px;display:block;margin-bottom:6px}
+/* features */
+.ideas{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:18px}
+.idea{background:var(--card);border-radius:18px;padding:16px;display:grid;gap:6px;align-content:start}
+.idea p{font-size:15px;color:#d1d1d6;margin:0}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12px;border-radius:99px;padding:2px 9px;background:#3a3a3c}
+.chip.st{background:#0f3d1f;color:var(--green)}
+.chip.ch{background:#3d2c05;color:var(--yellow)}
+/* roadmap */
+.road{display:grid;gap:12px;margin-top:20px}
+.ph{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;background:var(--card);border-radius:18px;padding:16px}
+@media(max-width:600px){.ph{grid-template-columns:minmax(0,1fr)}}
+.ph .k{font:800 15px var(--round);color:var(--green)}
+.ph ul{margin:6px 0 0;padding-left:18px}
+.ph li{margin:3px 0;font-size:15px}
+.ph .done{font-size:14px;color:var(--sub);margin-top:6px}
+.q{display:grid;gap:10px;margin-top:16px;padding:0;list-style:none}
+.q li{background:var(--card);border-radius:16px;padding:14px 16px}
+footer{color:var(--sub);font-size:13px}
+</style>
+</head>
+<body>
+
+<nav class="scroll" aria-label="Abschnitte">
+  <a href="#ablauf">Ablauf</a><a href="#sync">Einmal am Tag</a><a href="#format">Dateien</a><a href="#app">App</a><a href="#funktionen">Funktionen</a><a href="#icons">Icons</a><a href="#fahrplan">Fahrplan</a><a href="#fragen">Entschieden</a>
+</nav>
+
+<header class="band">
+  <div class="in hero">
+    <div>
+      <div class="brand" id="brand"></div>
+      <h1>ScriptPlate: Health sofort, Bilanz einmal am Tag</h1>
+      <p class="verdict">Jede Mahlzeit geht weiterhin <b>sofort</b> nach Health. Den langsamen Teil, die 7-Tage-Bilanz mit 12 Health-Abfragen, macht nur noch der <b>erste Eintrag des Tages</b>.</p>
+      <p class="sub">Danach braucht ein Eintrag nur noch: schätzen, bestätigen, 4 Werte nach Health, eine Zeile mit Namen ins iCloud-Log. Widget und App rechnen „heute“ aus diesem Log, die Vortage kommen aus Health.</p>
+      <ul class="todo">
+        <li><b>Ab dem zweiten Eintrag schnell</b>Keine Health-Abfragen, kein zweiter Kurzbefehl.</li>
+        <li><b>Health bleibt immer aktuell</b>iPhone und iPad schreiben direkt. Nur Einträge vom Mac warten, bis das iPhone sie überträgt.</li>
+        <li><b>Neu dazu: Namen, Liste, Barcode, Mac</b>Die App zeigt einzelne Mahlzeiten, der Mac trägt mit Claude ein.</li>
+      </ul>
+    </div>
+    <div class="phone" role="img" aria-label="Entwurf der App-Ansicht auf dem iPhone mit Bilanzkarte und Mahlzeitenliste">
+      <div class="notch"></div>
+      <div class="w">
+        <div class="wh">Kcal · Ø 7 Tage <span>Stand 18.12. 07:45</span></div>
+        <div class="big">312</div>
+        <div class="bigl">kcal · Defizit / Tag</div>
+        <div class="budget"><i></i></div>
+        <div class="bl"><span>heute <b>1.240</b> von 1.900</span><span>noch <b>660</b> · P noch <b>54 g</b></span></div>
+      </div>
+      <div class="seg"><span class="on">Heute</span><span>Verlauf</span><span>Favoriten</span></div>
+      <div class="meal"><span class="t">07:45</span><span class="n">Haferflocken mit Skyr und Beeren</span><span class="k">420</span><span class="m">P <b>32</b> F <b>9</b> KH <b>54</b><span class="dot h">Health</span></span></div>
+      <div class="meal"><span class="t">12:30</span><span class="n">Linsencurry mit Reis</span><span class="k">640<small>±120</small></span><span class="m">P <b>28</b> F <b>18</b> KH <b>86</b><span class="dot h">Health</span></span></div>
+      <div class="meal"><span class="t">16:10</span><span class="n">Proteinriegel Schoko</span><span class="k">180</span><span class="m">P <b>20</b> F <b>6</b> KH <b>12</b><span class="dot">vom Mac</span></span></div>
+      <div class="add">＋ Mahlzeit</div>
+      <p class="small" style="text-align:center;margin:10px 0 0">Beispielwerte</p>
+    </div>
+  </div>
+</header>
+
+<section class="band alt" id="ablauf">
+  <div class="in">
+    <h2>Der erste Eintrag zahlt, alle weiteren sind schnell</h2>
+    <p class="sub">Heute macht jede Mahlzeit den kompletten Weg bis zur kcal.json. Künftig hängt das davon ab, ob die Bilanz heute schon berechnet wurde.</p>
+    <div class="cmp">
+      <div class="steps"><h3>Heute, jede Mahlzeit</h3><ol><li>Text oder Foto, KI schätzt</li><li>Bestätigen</li><li>4 Werte nach Health</li><li class="slow">„Kcal Deficit“: 12 Health-Abfragen, Mittelwerte, kcal.json</li></ol></div>
+      <div class="steps"><h3>Künftig, erster Eintrag am Tag</h3><ol><li>Text, Foto, Barcode oder Favorit</li><li>Bestätigen, Name und Portion änderbar</li><li>4 Werte nach Health, eine Zeile ins Log</li><li class="slow">„Plate Sync“: offene Mac-Einträge nach Health, Tageswerte lesen, health.json</li></ol></div>
+      <div class="steps"><h3>Künftig, jeder weitere Eintrag</h3><ol><li>Text, Foto, Barcode oder Favorit</li><li>Bestätigen</li><li class="fast">4 Werte nach Health, eine Zeile ins Log. Fertig.</li></ol></div>
+    </div>
+    <div class="flow">
+      <div class="node"><h3>Erfassen</h3><p>iPhone und iPad per Kurzbefehl, Mac in der App mit Claude über ScriptX.</p><span class="tag">jede Mahlzeit</span></div>
+      <div class="node health"><h3>Apple Health</h3><p>iPhone und iPad schreiben sofort. Verbrauch und Gewicht kommen von hier.</p><span class="tag">Hauptablage</span></div>
+      <div class="node hl"><h3>Mahlzeiten-Log</h3><p>iCloud › Scriptable › ScriptPlate. Mit Namen, Bestandteilen und Health-Status.</p><span class="tag">sofort</span></div>
+      <div class="node"><h3>Widget und App</h3><p>Vortage aus health.json, heute aus dem Log aller Geräte.</p><span class="tag">lesen nur Dateien</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="sync">
+  <div class="in two">
+    <div>
+      <h2>Keine globale Variable nötig: das Datum von kcal.json ist der Merker</h2>
+      <p>Kurzbefehle hat keine globalen Variablen. Mit der App Data Jar ginge es, das wäre aber eine zusätzliche Abhängigkeit, und ein eigener Merker kann von der Wirklichkeit abweichen (gesetzt, aber der Abgleich ist abgebrochen).</p>
+      <p>Den Merker gibt es schon: <b>Plate Sync</b> schreibt am Ende kcal.json bzw. health.json. Ist die Datei nicht von heute, steht der Abgleich für heute noch aus. Scheitert er, bleibt das Datum alt und der nächste Eintrag versucht es erneut. Fehlt die Datei, läuft er auch.</p>
+      <p>Am saubersten entscheidet das Script, das der Kurzbefehl ohnehin aufruft, um die Zeile ins Log zu schreiben. Es antwortet mit <code>runSync: true</code>, wenn health.json nicht von heute ist oder Einträge vom Mac warten. Der Kurzbefehl braucht dann nur ein „Wenn“. Ohne Script geht es auch rein in Kurzbefehle: „Datei abrufen“ (Fehler bei fehlender Datei aus), „Details von Dateien abrufen › Änderungsdatum“, „Wenn … ist heute“.</p>
+      <table>
+        <thead><tr><th>Fall</th><th>Was passiert</th></tr></thead>
+        <tbody>
+          <tr><td>Erster Eintrag auf dem iPad</td><td>Health-Werte ja, Sync nein (wie bisher nur iPhone). Der erste iPhone-Eintrag holt ihn nach.</td></tr>
+          <tr><td>Den ganzen Tag kein Eintrag am iPhone</td><td>Widget zeigt die Bilanz von gestern, wie heute schon orange markiert. Eine Automation hilft hier nicht: Morgens nach dem Wecker ist das iPhone noch gesperrt und Health nicht lesbar. Der erste Eintrag holt den Abgleich nach.</td></tr>
+          <tr><td>Snack um 23:50, Frühstück 07:00</td><td>Der Snack zählt zu gestern (Originalzeit in Health), der Sync um 07:00 rechnet ihn mit ein.</td></tr>
+          <tr><td>Eintrag vom Mac</td><td>Steht sofort im Log und im Widget, in Health erst nach dem nächsten Sync am iPhone, mit Originalzeit.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <div class="code"><button class="copy" type="button" data-c="c1">Kopieren</button><pre id="c1">// Nutrition Tracking, nach „Bestätigen“ (Cherri-Skizze)
+logDietaryEnergy()
+logFat()
+logCarbs()
+logProtein()
+
+// Zeile ins Log; das Script antwortet mit JSON
+const Reply = runScriptable("ScriptPlate-Store",
+    {"op": "add", "meal": Meal, "health": true})
+const RunSync = getValue(Reply, "runSync")
+
+const Device = getDeviceDetail("Device Model")
+if Device == "iPhone" {
+    if RunSync == true {
+        runPlateSync()     // ehemals „Kcal Deficit“
+    }
+}</pre></div>
+      <p class="small" style="margin-top:8px">Skizze: Die Namen <code>runScriptable</code> und <code>runPlateSync</code> wären wie bisher eigene <code>action</code>-Deklarationen. Cherri ist auf diesem Mac gerade nicht installiert, gebaut und getestet wird in Schritt 2.</p>
+      <div class="rule" style="grid-template-columns:minmax(0,1fr)">
+        <div><h3>Korrigieren</h3><p>Im Log jederzeit. Was schon in Health steht, kann ein Kurzbefehl dort nicht löschen; die App zeigt dann einen Hinweis mit einem Knopf, der die Health-App öffnet.</p></div>
+        <div><h3>Keine iCloud-Konflikte</h3><p>Jedes Gerät schreibt seine eigene Tagesdatei, Änderungen werden als neue Zeile angehängt. Jede Mahlzeit hat eine ID, sodass der Sync Mac-Einträge nie doppelt nach Health schreibt.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="format">
+  <div class="in two">
+    <div>
+      <h2>Ein Log in Zeilen, Tageswerte statt Mittelwerte</h2>
+      <p>Das Log ist JSON Lines: eine Mahlzeit pro Zeile, nur anhängen. Eine Änderung ist eine neue Zeile mit derselben ID und höherer Version, Löschen eine Zeile mit <code>"deleted": true</code>. Wer liest, nimmt pro ID die höchste Version.</p>
+      <p><b>health.json</b> enthält 35 Tage einzeln. Daraus rechnen Widget und App den 7-Tage-Schnitt, die Verlaufsbalken und den eigenen Verbrauch (siehe Funktionen).</p>
+      <p>Die Logik steckt in <b>ScriptPlate-Store.js</b>, das App, Widget und Kurzbefehle gemeinsam nutzen (<code>importModule</code> bzw. „Script ausführen“). Die Kurzbefehle machen nur noch Health-Ein- und -Ausgabe.</p>
+      <table>
+        <thead><tr><th>Teil</th><th>Name</th></tr></thead>
+        <tbody>
+          <tr><td>App</td><td>ScriptPlate.js</td></tr>
+          <tr><td>Widget</td><td>ScriptPlate-Widget.js (vorher Kcal-Widget.js)</td></tr>
+          <tr><td>Gemeinsame Logik</td><td>ScriptPlate-Store.js</td></tr>
+          <tr><td>Kurzbefehle</td><td>Nutrition Tracking, Plate Sync (aus Kcal Deficit)</td></tr>
+        </tbody>
+      </table>
+      <p class="small" style="margin-top:10px">kcal.json schreibt der Sync übergangsweise weiter, damit das jetzige Widget bis Schritt 4 läuft.</p>
+    </div>
+    <div>
+      <div class="code"><button class="copy" type="button" data-c="f1">Kopieren</button><pre id="f1">iCloud Drive/Scriptable/ScriptPlate/
+  meals/2026-12/2026-12-18.iPhone.jsonl
+  meals/2026-12/2026-12-18.Mac.jsonl
+  health.json      ← von Plate Sync
+  sync.json        ← Mac-IDs, die in Health stehen
+  favorites.json
+  settings.json    ← Ziele, Zieldefizit, Gewichtsziel</pre></div>
+      <div class="code"><button class="copy" type="button" data-c="f2">Kopieren</button><pre id="f2">{"id":"m_k3f9a2","v":1,"t":"2026-12-18T12:30:00+01:00",
+ "name":"Linsencurry mit Reis","kcal":640,"p":28,"f":18,"c":86,
+ "range":[520,760],"parts":["Linsencurry 350 g","Reis 150 g"],
+ "src":"ai:apple","dev":"iPhone","health":true}
+{"id":"m_p02c71","v":1,"t":"2026-12-18T16:10:00+01:00",
+ "name":"Proteinriegel Schoko","kcal":180,"p":20,"f":6,"c":12,
+ "src":"barcode:4001234567890","portion":1,"dev":"Mac","health":false}
+{"id":"m_x81bd0","v":2,"deleted":true}</pre></div>
+      <div class="code"><button class="copy" type="button" data-c="f3">Kopieren</button><pre id="f3">// health.json
+{"updated":"2026-12-18T07:45:00+01:00",
+ "days":[{"d":"2026-12-17","rest":1980,"active":410,
+          "kcal":2050,"p":141,"f":71,"c":210,"weight":82.4}, …]}</pre></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="app">
+  <div class="in">
+    <h2>Eine App im Widget-Stil, zwei Wege zum Eintragen</h2>
+    <p class="sub">Gebaut wie ScriptSCAD und Business Law: ein Scriptable-Script mit <code>WebView</code> und HTML/CSS. Dieselbe Datei läuft in Scriptable und ScriptX. Optik vom Widget: #1c1c1e-Karten, SF Rounded für Zahlen, Grün für Defizit, Orange für Überschuss, die Farbskalen für Protein und Fett.</p>
+    <div class="two" style="margin-top:20px">
+      <div>
+        <table>
+          <thead><tr><th>Ansicht</th><th>Inhalt</th></tr></thead>
+          <tbody>
+            <tr><td><b>Heute</b></td><td>Bilanzkarte wie das Widget, Restbudget für kcal und Protein, Mahlzeiten nach Uhrzeit mit Makros, Spanne und Health-Status. Tippen zum Bearbeiten, Wischen zum Löschen.</td></tr>
+            <tr><td><b>Verlauf</b></td><td>30 Tage Bilanz, Gewichtstrend, Ø Protein in g/kg, eigener Verbrauch gegen Watch-Schätzung. Knopf „CSV exportieren“.</td></tr>
+            <tr><td><b>Mahlzeit</b></td><td>Name, Werte, Bestandteile, Portionsfaktor ×½ bis ×2, Quelle (KI, Barcode, Favorit). „Als Favorit merken“.</td></tr>
+            <tr><td><b>Favoriten</b></td><td>Häufige Mahlzeiten, ein Tipp trägt sie erneut ein, ohne KI.</td></tr>
+            <tr><td><b>Vorschlag</b></td><td>„Was soll ich noch essen?“ aus Restbudget, Proteinlücke und Favoriten.</td></tr>
+          </tbody>
+        </table>
+        <h3 style="margin-top:22px">iPhone und iPad</h3>
+        <p>„＋ Mahlzeit“ startet „Nutrition Tracking“ per <code>CallbackURL</code> und springt danach per <code>x-success</code> zurück in die App. Ein Favorit aus der Liste geht ohne Kurzbefehl direkt ins Log; nach Health schreibt ihn dann ein kurzer Kurzbefehl-Aufruf mit den Werten als Eingabe. „Was soll ich noch essen?“ nutzt auf dem iPhone „Modell verwenden“.</p>
+        <h3>Mac mit ScriptX</h3>
+        <p>Die App erkennt <code>typeof ScriptX</code> und öffnet statt des Kurzbefehls einen Dialog: Text eingeben, Foto hineinziehen, <code>ai.ask(prompt, images)</code> mit Claude, Nachfragen in derselben Unterhaltung. Die Mahlzeit steht sofort im Log und wartet auf den nächsten Sync am iPhone.</p>
+      </div>
+      <div style="display:grid;gap:18px">
+        <div class="mac" role="img" aria-label="Entwurf des Eintragen-Dialogs auf dem Mac mit KI-Unterhaltung und Ergebniswerten">
+          <div class="mbar"><i></i><i></i><i></i><span>Mahlzeit eintragen</span></div>
+          <div class="mbody">
+            <div class="drop">Foto hierher ziehen oder einfügen</div>
+            <div class="bubble me">Zwei Scheiben Vollkornbrot mit Hummus, Gurke und ein Glas Hafermilch</div>
+            <div class="bubble">Vollkornbrot mit Hummus und Hafermilch<br><span class="small">Vollkornbrot 100 g · Hummus 60 g · Gurke 80 g · Hafermilch 250 ml · Spanne 480–610 kcal</span></div>
+            <div class="res"><div><b>540</b><span>kcal</span></div><div><b>19</b><span>P</span></div><div><b>17</b><span>F</span></div><div><b>74</b><span>KH</span></div></div>
+            <div class="bubble me">Der Hummus war eher 100 g</div>
+            <div class="bubble">Angepasst: 610 kcal · P 22 · F 21 · KH 79</div>
+            <div class="add" style="margin:0">Speichern</div>
+            <p class="small" style="margin:0;text-align:center">Beispielwerte</p>
+          </div>
+        </div>
+        <div>
+          <div class="menu" role="img" aria-label="Neues Auswahlmenü im Kurzbefehl Nutrition Tracking">
+            <div>Was hast du gegessen?</div><div>Text</div><div>Foto</div><div>Text + Foto</div><div class="new">Barcode</div><div class="new">Favorit</div>
+          </div>
+          <p class="small" style="margin-top:8px">Menü in „Nutrition Tracking“, neu in Grün.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="funktionen">
+  <div class="in">
+    <h2>Alle Zusatzfunktionen sind eingeplant</h2>
+    <p class="sub">Die Zahl zeigt den Schritt im Fahrplan. Gestrichen: Essenspausen und Fotos in der Liste.</p>
+    <div class="ideas" id="ideas"></div>
+  </div>
+</section>
+
+<section class="band" id="icons">
+  <div class="in">
+    <h2>Glut, weitergedacht: die Klammern fangen Feuer</h2>
+    <p class="sub">Ausgangspunkt war die Flamme zwischen den Klammern. Die neuen Entwürfe brechen mit der Regel „weiße Klammern, Objekt in der Mitte“: Klammern werden zu Flammen, zum Teller oder zum Brennstoff. Jeweils groß, in 40 und in 24 px.</p>
+    <div class="icons" id="icons-grid"></div>
+    <div class="fam" id="family" aria-label="Familienvergleich"></div>
+  </div>
+</section>
+
+<section class="band alt" id="fahrplan">
+  <div class="in">
+    <h2>Fahrplan in sechs Schritten</h2>
+    <p class="sub">Jeder Schritt ist für sich nutzbar. Das jetzige Widget läuft bis Schritt 4 unverändert weiter.</p>
+    <div class="road" id="road"></div>
+  </div>
+</section>
+
+<section class="band" id="fragen">
+  <div class="in">
+    <h2>Entschieden</h2>
+    <ul class="q">
+      <li><b>Quellen:</b> Nur ScriptPlate trägt Ernährung in Health ein. „Heute“ kommt deshalb vollständig aus dem Log, Plate Sync liest nur abgeschlossene Tage.</li>
+      <li><b>Keine Automation:</b> Nach dem Wecker ist das iPhone gesperrt und Health nicht lesbar. Plate Sync läuft nur beim ersten Eintrag des Tages am iPhone.</li>
+      <li><b>Barcode:</b> Menge immer in Gramm, die Werte pro 100 g werden umgerechnet.</li>
+      <li><b>Name:</b> Ordner, Repo, Dateien und Texte heißen ScriptPlate. Kurzbefehle und kcal.json behalten ihre Namen bis Schritt 2 und 3, damit die installierte Version weiterläuft.</li>
+    </ul>
+    <footer style="margin-top:28px">Entwurf, Stand 18.12.2026. Grundlage: ScriptPlate-Widget.js (vorher Kcal-Widget.js), „Kcal Deficit“ und „Nutrition Tracking“ (Cherri), ScriptX-Scriptinghandbuch.</footer>
+  </div>
+</section>
+
+<script>
+{
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const BR = 'M296 236c-54 0-82 28-82 84v104c0 46-22 76-64 88 42 12 64 42 64 88v104c0 56 28 84 82 84';
+const braces = (stroke, w = 44) => `<path d="${BR}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(1024 0) scale(-1 1)" d="${BR}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const FL = 'M520 292c34 86 148 150 148 286a156 156 0 0 1-312 0c0-74 40-118 74-160 4 54 28 86 58 96-18-92 6-170 32-222z';
+const FI = 'M512 520c22 44 76 72 76 132a76 76 0 0 1-152 0c0-40 24-62 40-80 6 26 20 40 34 44-6-40 0-70 2-96z';
+// flame with its base centre at (x,y), scale s
+const flame = (x, y, s, outer, inner) => `<g transform="translate(${x - 512 * s} ${y - 734 * s}) scale(${s})"><path d="${FL}" fill="${outer}"/>${inner ? `<path d="${FI}" fill="${inner}"/>` : ''}</g>`;
+const XB = 'M382.0 327.7L382.0 378.9C382.0 403.8 388.2 421.6 400.4 435.3C413.3 449.6 434.2 461.2 464.4 469.6C507.4 481.5 507.4 542.5 464.4 554.4C434.2 562.8 413.3 574.4 400.4 588.7C388.2 602.4 382.0 620.2 382.0 645.1L382.0 696.3C382.0 787.2 332.3 842.8 235.5 842.8L204.8 842.8C180.5 842.8 160.8 823.0 160.8 798.7C160.8 774.4 180.5 754.7 204.8 754.7L235.5 754.7C261.0 754.7 275.3 749.5 282.7 741.2C289.7 733.4 293.9 718.9 293.9 696.3L293.9 645.1C293.9 599.4 307.5 560.5 334.8 530.0C340.6 523.5 346.9 517.5 353.8 512.0C346.9 506.5 340.6 500.5 334.8 494.0C307.5 463.5 293.9 424.6 293.9 378.9L293.9 327.7C293.9 305.1 289.7 290.6 282.7 282.8C275.3 274.5 261.0 269.3 235.5 269.3L204.8 269.3C180.5 269.3 160.8 249.6 160.8 225.3C160.8 201.0 180.5 181.2 204.8 181.2L235.5 181.2C332.3 181.2 382.0 236.8 382.0 327.7ZM863.2 225.3C863.2 249.6 843.5 269.3 819.2 269.3L788.5 269.3C763.0 269.3 748.7 274.5 741.3 282.8C734.3 290.6 730.1 305.1 730.1 327.7L730.1 378.9C730.1 424.6 716.5 463.5 689.2 494.0C683.4 500.5 677.1 506.5 670.2 512.0C677.1 517.5 683.4 523.5 689.2 530.0C716.5 560.5 730.1 599.4 730.1 645.1L730.1 696.3C730.1 718.9 734.3 733.4 741.3 741.2C748.7 749.5 763.0 754.7 788.5 754.7L819.2 754.7C843.5 754.7 863.2 774.4 863.2 798.7C863.2 823.0 843.5 842.8 819.2 842.8L788.5 842.8C691.7 842.8 642.0 787.2 642.0 696.3L642.0 645.1C642.0 620.2 635.8 602.4 623.6 588.7C610.7 574.4 589.8 562.8 559.6 554.4C516.6 542.5 516.6 481.5 559.6 469.6C589.8 461.2 610.7 449.6 623.6 435.3C635.8 421.6 642.0 403.8 642.0 378.9L642.0 327.7C642.0 236.8 691.7 181.2 788.5 181.2L819.2 181.2C843.5 181.2 863.2 201.0 863.2 225.3Z';
+const defs = `<defs>
+  <linearGradient id="gF" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b30"/><stop offset="1" stop-color="#ff9f0a"/></linearGradient>
+  <linearGradient id="gB" gradientUnits="userSpaceOnUse" x1="0" y1="800" x2="0" y2="220"><stop offset="0" stop-color="#ff3b30"/><stop offset=".55" stop-color="#ff9f0a"/><stop offset="1" stop-color="#ffd60a"/></linearGradient>
+  <linearGradient id="gBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb340"/><stop offset="1" stop-color="#ff3b30"/></linearGradient>
+  <radialGradient id="gE"><stop offset="0" stop-color="#ffd60a"/><stop offset=".5" stop-color="#ff9f0a"/><stop offset="1" stop-color="#ff3b30" stop-opacity="0"/></radialGradient>
+</defs>`;
+const base = '<rect width="1024" height="1024" rx="230" fill="#111"/>';
+const ring = (() => {
+  let s = '';
+  for (let i = 0; i < 10; i++) s += `<g transform="rotate(${i * 36} 512 512)">${flame(512, 410, .17, i < 7 ? '#30d158' : '#ff9f0a')}</g>`;
+  return s;
+})();
+const G = {
+  glut: base + braces('#fff') + flame(512, 734, 1, 'url(#gF)', '#ffd60a'),
+  burning: base + braces('url(#gB)', 50) + flame(300, 246, .34, 'url(#gF)', '#ffd60a') + flame(724, 246, .34, 'url(#gF)', '#ffd60a') + '<circle cx="512" cy="560" r="90" fill="url(#gE)"/>',
+  xfire: base + `<path d="${XB}" fill="url(#gB)"/>` + flame(512, 474, .42, 'url(#gF)', '#ffd60a'),
+  plate: base + flame(512, 676, .86, 'url(#gF)', '#ffd60a') + '<path d="M206 668c0 56 34 80 92 80h130c44 0 68 16 84 56 16-40 40-56 84-56h130c58 0 92-24 92-80" fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>',
+  core: base + flame(512, 820, 1.2, 'url(#gF)', '#ffd60a') + `<g transform="translate(351 432) scale(.4)"><path d="${BR}" fill="none" stroke="#111" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/></g><g transform="translate(673 432) scale(-.4 .4)"><path d="${BR}" fill="none" stroke="#111" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+  ember: '<rect width="1024" height="1024" rx="230" fill="url(#gBg)"/>' + braces('#fff') + flame(512, 720, .88, '#fff', '#ff6a2a'),
+  burner: base + braces('#fff') + ring + '<circle cx="512" cy="512" r="74" fill="#2c2c2e" stroke="#fff" stroke-width="12"/>'
+};
+const svg = (g, cls = '') => `<svg class="${cls}" viewBox="0 0 1024 1024" aria-hidden="true">${defs}${g}</svg>`;
+const icons = [
+  ['plate','Teller-Klammer','Die untere Klammer wird zum Teller, auf dem die Glut liegt. Passt direkt zu ScriptPlate und bleibt in 24 px lesbar.',true],
+  ['burning','Brennende Klammern','Die Klammern selbst glühen von Rot nach Gelb, an den oberen Enden züngeln Flammen, in der Mitte nur noch Glut.',false],
+  ['xfire','ScriptX in Flammen','Das }{ von ScriptX mit Glutverlauf, aus dem Berührungspunkt schlägt eine Flamme. Zeigt am deutlichsten: läuft auf ScriptX.',false],
+  ['core','Klammern im Feuer','Eine große Flamme füllt das Icon, die Klammern sind als dunkle Aussparung im gelben Kern eingebrannt.',false],
+  ['ember','Glutgrund','Umgekehrt: Das ganze Squircle glüht, Klammern und Flamme sind weiß. Fällt auf dem Home-Bildschirm am stärksten auf.',false],
+  ['burner','Herdring','Zehn kleine Flammen im Kreis wie ein Gasbrenner, sieben grün, drei orange: der Ring zeigt zugleich die Bilanz.',false]
+];
+document.getElementById('icons-grid').innerHTML = icons.map(([k,t,d,top]) => `<div class="ic${top?' top':''}">${top?'<span class="pick">Empfehlung</span>':''}<div class="row">${svg(G[k],'l')}${svg(G[k],'s')}${svg(G[k],'xs')}</div><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('');
+
+const xIcon = `<svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="230" fill="#111"/><path d="${XB}" fill="#fff"/></svg>`;
+const cube = `<path d="M512 330L656 412L512 494L368 412Z" fill="#ff7a45"/><path d="M368 412L512 494L512 664L368 582Z" fill="#e4501f"/><path d="M656 412L512 494L512 664L656 582Z" fill="#b83a12"/>`;
+document.getElementById('family').innerHTML =
+  `<figure>${xIcon}ScriptX</figure><figure>${svg(base + braces('#fff') + cube)}Studio</figure><figure>${svg(G.glut)}Glut (vorher)</figure><figure>${svg(G.plate)}ScriptPlate</figure><p class="small" style="margin:0;flex:1 1 200px">Studio nachgezeichnet zum Vergleich, nicht die Originaldatei.</p>`;
+document.getElementById('brand').innerHTML = svg(G.plate) + '<span>ScriptPlate</span>';
+
+const ideas = [
+  ['Barcode im Nutrition Tracking','Neue Menüzeile „Barcode“: Code scannen, Werte pro 100 g von Open Food Facts (kostenlos, ohne Schlüssel), Menge in Gramm eingeben, Name vom Produkt. Nicht gefunden: weiter mit Text oder Foto.',[2],'iPhone, iPad'],
+  ['Favoriten und „Nochmal“','Menüzeile „Favorit“ im Kurzbefehl, Favoritenliste in der App, auf dem Mac als Knöpfe im Desktop-Widget. Ohne KI, ein Tipp.',[2,5,6],'alle'],
+  ['Name, Bestandteile, Spanne','Die KI liefert zusätzlich name, parts und eine Spanne. Die Liste wird lesbar, breite Spannen sind orange markiert.',[2,5],'alle'],
+  ['Portionsfaktor','×½, ×1½, ×2 beim Bestätigen und später in der App, ohne neue KI-Anfrage.',[2,5],'alle'],
+  ['Restbudget','Ø-Verbrauch minus Zieldefizit minus heute Gegessenes, dazu die Proteinlücke. In App, mittlerem Widget und Sperrbildschirm.',[4,5],'alle'],
+  ['Eigener Verbrauch','Gewichtstrend gegen Kalorienbilanz (ca. 7.700 kcal je kg Fett). Nach etwa drei Wochen ein Korrekturfaktor, etwa „Watch schätzt 8 % zu hoch“. Prinzip wie bei MacroFactor.',[3,5],'alle'],
+  ['„Was soll ich noch essen?“','Vorschlag aus Restbudget, Proteinlücke und Favoriten. Mac mit Claude, iPhone mit „Modell verwenden“.',[5,6],'alle'],
+  ['Unsicherheit anzeigen','Spanne neben dem Wert, z. B. ±120. Hilft zu sehen, wo Nachschärfen lohnt.',[2,5],'alle'],
+  ['CSV-Export','Alle Mahlzeiten und Tageswerte in einer Datei, für Tabellen oder eine Ernährungsberatung.',[5],'alle'],
+  ['Menüleiste','„−312 · noch 660“ in der Mac-Menüleiste, darunter heutige Mahlzeiten und Favoriten zum Eintragen.',[6],'Mac'],
+  ['Claude-App fragt mit','ScriptX-Werkzeuge per MCP: list_meals, stats, add_meal mit Bestätigung. „Wie viel Protein hatte ich diese Woche?“',[6],'Mac'],
+  ['Wochenrückblick','ScriptX-Zeitplan am Sonntagabend: drei Sätze zu Bilanz, Proteintagen und Ausreißern, als Mitteilung.',[6],'Mac']
+];
+document.getElementById('ideas').innerHTML = ideas.map(([t,d,st,p]) => `<div class="idea"><div class="chips">${st.map(s=>`<span class="chip st">Schritt ${s}</span>`).join('')}<span class="chip">${esc(p)}</span></div><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('');
+
+const road = [
+  ['Schritt 1','Datenbasis',['ScriptPlate-Store.js: Log lesen, anhängen, ändern, löschen; Tages- und 7-Tage-Summen; Antwort runSync','Ordner Scriptable/ScriptPlate, settings.json mit Zielen, favorites.json','CSV-Export als Funktion im Store'],'Fertig, wenn ein Testscript Einträge von zwei Geräten korrekt zusammenführt und runSync richtig meldet.'],
+  ['Schritt 2','Nutrition Tracking',['Menü: Text, Foto, Text + Foto, Barcode, Favorit','Barcode über Open Food Facts, Menge in Gramm','KI-Prompt mit name, parts, Spanne; Name und Portionsfaktor beim Bestätigen','4 Werte nach Health wie bisher, dazu eine Zeile ins Log','Plate Sync nur, wenn der Store runSync meldet und das Gerät ein iPhone ist'],'Fertig, wenn der zweite Eintrag des Tages ohne Health-Abfragen durchläuft.'],
+  ['Schritt 3','Plate Sync (aus Kcal Deficit)',['Offene Mac-Einträge mit Originalzeit nach Health, IDs nach sync.json','35 Tage Tageswerte und Gewicht lesen, health.json und übergangsweise kcal.json'],'Fertig, wenn zwei Läufe hintereinander nichts doppelt schreiben.'],
+  ['Schritt 4','Widget',['Vortage aus health.json, heute aus dem Log aller Geräte','Restbudget und Proteinlücke im mittleren und Sperrbildschirm-Widget','Fallback auf kcal.json'],'Fertig, wenn ein Eintrag vom Mac im iPhone-Widget erscheint.'],
+  ['Schritt 5','App (Scriptable)',['WebView-App im Widget-Stil: Heute, Verlauf, Mahlzeit, Favoriten','„＋ Mahlzeit“ über CallbackURL zum Kurzbefehl und zurück','Bearbeiten, Löschen mit Health-Hinweis, Portionsfaktor, Spanne','Verlauf mit eigenem Verbrauch, CSV-Export, „Was soll ich noch essen?“'],'Fertig, wenn eine Mahlzeit von der App aus eingetragen, korrigiert und in Health sichtbar ist.'],
+  ['Schritt 6','Mac mit ScriptX',['Eintragen-Dialog mit ai.ask, Foto per Drag &amp; Drop, Nachfragen','Menüleiste, Favoriten-Knöpfe im Desktop-Widget','MCP-Werkzeuge für die Claude-App, Wochenrückblick per Zeitplan'],'Fertig, wenn die App in ScriptX ohne Kurzbefehl auskommt.']
+];
+document.getElementById('road').innerHTML = road.map(([k,t,l,d]) => `<div class="ph"><div class="k">${k}</div><div><h3>${t}</h3><ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul><div class="done">${d}</div></div></div>`).join('');
+
+document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(document.getElementById(b.dataset.c).textContent); b.textContent = 'Kopiert'; }
+  catch (e) { b.textContent = 'Markieren und kopieren'; }
+  setTimeout(() => b.textContent = 'Kopieren', 1800);
+}));
+}
+</script>
+</body>
+</html>

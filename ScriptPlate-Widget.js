@@ -1,5 +1,5 @@
-// Kcal Deficit Widget for Scriptable
-// https://github.com/DarthQuintus/scriptable-kcal-widget
+// ScriptPlate – calorie deficit widget for Scriptable
+// https://github.com/DarthQuintus/ScriptPlate
 //
 // Shows the 7-day averages of calorie expenditure, calorie intake,
 // deficit/surplus and macronutrients from Apple Health, plus today's totals
