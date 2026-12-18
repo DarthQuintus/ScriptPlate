@@ -4,11 +4,12 @@ This page explains how the ScriptPlate widget works internally. For installation
 
 ## Architecture
 
-Scriptable cannot access Apple Health. So an **Apple Shortcut** reads the data
-and passes it to the script `ScriptPlate-Store`, which saves it as `kcal.json`. The **widget script** reads that file and draws the widget.
+Scriptable cannot access Apple Health. So an **Apple Shortcut** reads the data and passes it to the script `ScriptPlate-Store`, which saves it as `health.json`. Meals go straight to a log with one file per day and device. The **widget script** loads the store as a module and combines both.
 
 ```
-Apple Health ◀─▶ Plate Sync ◀─▶ ScriptPlate-Store ──▶ iCloud Drive/Scriptable/kcal.json ──▶ Scriptable widget
+Apple Health ◀─▶ Plate Sync ◀─▶ ScriptPlate-Store ──▶ health.json ───────┐
+                                                                         ├──▶ Scriptable widget
+Nutrition Tracking (iPhone, iPad, Mac) ─▶ ScriptPlate-Store ──▶ meal log ┘
 ```
 
 ## What the widget shows
@@ -16,10 +17,20 @@ Apple Health ◀─▶ Plate Sync ◀─▶ ScriptPlate-Store ──▶ iCloud D
 - **Average deficit or surplus per day** (expenditure − intake): green for a deficit, orange for a surplus
 - **Expenditure** (resting + active energy), thereof active, and **intake** (all in kcal)
 - **Macros**: protein (P), fat (F) and carbs (C) in grams. Protein and fat are rated in g per kg body weight, each with a color scale and a marker for a quick read. Carbs are not rated.
-- **Today** (optional): today's intake below the average intake, and today's grams below each macro, in gray and without a rating (a day in progress would almost always look "too low"). After midnight they show 0 until the shortcut runs again.
-- **Updated**: time of the last update (orange if older than 26 hours)
+- **Today**: the meals of all devices from the log. Today's intake is below the average intake, today's grams are below each macro, in gray and without a rating (a day in progress would almost always look "too low"). If a file of the log cannot be loaded, the widget shows "–" instead of a total that is too low.
+- **Left for today**: calories (orange if you ate more than planned) and missing protein, see below
+- **Updated**: time of the last sync with Apple Health (orange if older than 26 hours)
 
-The small widget shows only the deficit or surplus. The large widget adds target ranges for protein (in grams) and fat (in g/kg).
+### Left for today
+
+- Calories: average expenditure of the last 7 days − `targetDeficit` − eaten today
+- Protein: `proteinPerKg` × weight − eaten today. The weight is `TARGET_WEIGHT_KG` in the widget script, else `targetWeight` in `settings.json`, else the latest weight from Apple Health. The ratings in g/kg use the same weight. `P ✓` means that the goal is reached.
+
+The line is left out if the expenditure, today's meals or `settings.json` cannot be read. The calculation is in the store (`budget`).
+
+### Sizes
+
+The small widget shows only the deficit or surplus. The lock screen shows what is left for today and the 7-day balance. The large widget adds target ranges for protein (in grams) and fat (in g/kg).
 Supported sizes: small, medium, large, plus lock screen (rectangular and inline).
 The interface is available in English and German (`LANGUAGE` setting).
 
@@ -76,9 +87,9 @@ One `Find Health Samples` action per type with the same settings:
 
 The store (`health`) checks the data and writes `health.json`. If dates and values do not match, or if there is no energy data at all, it keeps the old file and the shortcut shows the reason.
 
-### 3. `kcal.json` for the widget
+### 3. `kcal.json`, the older format
 
-Until the widget reads the log itself, the store also writes `kcal.json` after each sync and each logged meal:
+The widget reads `health.json` and the log. It only uses `kcal.json` if `ScriptPlate-Store` or `health.json` is missing. The store still writes the file after each sync and each logged meal, so widgets before version 2 keep working:
 
 | Key | Content |
 |---|---|
@@ -115,8 +126,8 @@ Example of a resulting `kcal.json`:
 ## Updating
 
 - **Automatically**: [Nutrition Tracking](#the-nutrition-tracking-shortcut) runs Plate Sync at the first meal of the day and when meals from a Mac are waiting. Other meals only change today's totals. If you log food with another app, an automation with the trigger *App › Is Closed* (for that app) runs it. Health data cannot be read while the iPhone is locked, so automations based only on time of day are unreliable.
-- **Tapping the widget** opens Scriptable and loads the latest `kcal.json` from iCloud. It does not run the shortcut – the averages only cover completed days and today's totals only change when you log food, which already updates the file.
-- The widget asks iOS for an update every 15 minutes. When it is actually redrawn is up to iOS (often less frequently on an iPad). On other devices, the widget also depends on how quickly iCloud Drive syncs the file.
+- **Tapping the widget** opens Scriptable and loads the latest files from iCloud. It does not run the shortcut – the averages only cover completed days, and today's totals come from the log.
+- The widget asks iOS for an update every 15 minutes. When it is actually redrawn is up to iOS (often less frequently on an iPad). On other devices, the widget also depends on how quickly iCloud Drive syncs the files. This also applies to a meal logged on a Mac: it appears on the iPhone after iCloud has copied the log and iOS redraws the widget, without a sync with Apple Health.
 
 Because only completed days are counted, the averages change once a day (the first time the shortcut runs after midnight), or when you add entries for a past day.
 
@@ -137,7 +148,7 @@ Source: [`shortcuts/Nutrition Tracking.cherri`](../shortcuts/Nutrition%20Trackin
    | `next` | Meaning |
    |---|---|
    | `sync` | The 7-day balance is not from today, or meals from a Mac are not in Apple Health yet. On an iPhone, the shortcut runs **Plate Sync**. |
-   | `done` | Nothing else to do. The store has updated today's totals in `kcal.json`, so the widget stays current without any Health query. |
+   | `done` | Nothing else to do. The widget reads today's totals from the log, without any Health query. |
    | `error` | The meal could not be added to the log. The shortcut shows why and whether the meal is in Apple Health. |
 
 Notes:
@@ -168,7 +179,7 @@ Cherri has no built-in Health actions yet, so `Find Health Samples`, `Log Health
 
 ## The data store (`ScriptPlate-Store.js`)
 
-The first building block of ScriptPlate v2 (see the [concept](konzept-v2.html), in German). Both shortcuts use it. The widget still reads `kcal.json` as described above.
+The first building block of ScriptPlate v2 (see the [concept](konzept-v2.html), in German). The widget and both shortcuts use it.
 
 It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 
@@ -184,7 +195,7 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 - Each device writes only its own files, so iCloud has no conflicts to resolve.
 - Run the script once in Scriptable to create the folder, `settings.json` and `favorites.json`.
 
-**From a script:** `importModule("ScriptPlate-Store").createStore()` returns the functions `add`, `update`, `remove`, `meals`, `totals`, `week`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
+**From a script:** `importModule("ScriptPlate-Store").createStore()` returns the functions `add`, `update`, `remove`, `meals`, `totals`, `week`, `budget`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
 
 **From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `synced`, `health`, `barcode`, `choices`, `favorites`, `csv` or `status`:
 
@@ -201,10 +212,10 @@ The reply contains `ok` (with `error` if something went wrong), the result, and 
 | Constant | Default | Meaning |
 |---|---|---|
 | `LANGUAGE` | `"en"` | interface language: `"en"` or `"de"` |
-| `FILE` | `kcal.json` | file name in iCloud Drive/Scriptable |
+| `FILE` | `kcal.json` | older data file, only used if the store or `health.json` is missing |
 | `STALE_HOURS` | `26` | data older than this is marked orange |
 | `REFRESH_MIN` | `15` | requested update interval in minutes |
-| `WEIGHT_KG` | `null` | fallback weight if the shortcut does not provide one |
+| `WEIGHT_KG` | `null` | fallback weight if Apple Health has none |
 | `TARGET_WEIGHT_KG` | `null` | base protein and fat on the target weight (useful with significant overweight) |
 | `LEVELS_PROTEIN`, `LEVELS_FAT` | see above | limits of the color levels |
 | `SCALE_PROTEIN`, `SCALE_FAT` | see above | range of the color scales |

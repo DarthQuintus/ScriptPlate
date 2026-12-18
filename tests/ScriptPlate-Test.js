@@ -185,6 +185,17 @@ await test("calculates the 7-day balance", async () => {
     ["2026-12-11", "2026-12-17", 2400, 2100, 300, 140, 82.1], "week");
 });
 
+await test("calculates what is left for today", async () => {
+  const phone = storeOn("iPhone");
+  const values = { expenditure: 2400.4, weight: 82, kcal: 1240, p: 110 };
+  equal(await phone.budget(values), { goal: 1900, left: 660, proteinGoal: 164, proteinLeft: 54 }, "default goals");
+  await phone.saveSettings({ targetDeficit: -200, proteinPerKg: 1.5 });
+  equal(await phone.budget({ ...values, kcal: 2700, p: 130 }), { goal: 2600, left: -100, proteinGoal: 123, proteinLeft: -7 }, "surplus goal, ate more");
+  equal(await phone.budget({ expenditure: null, weight: null, kcal: 0, p: 0 }),
+    { goal: null, left: null, proteinGoal: null, proteinLeft: null }, "no data");
+  equal((await phone.budget({ ...values, kcal: null, p: null })).left, null, "log not readable");
+});
+
 await test("stores settings and favorites", async () => {
   const phone = storeOn("iPhone");
   await phone.setup();

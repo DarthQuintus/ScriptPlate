@@ -15,6 +15,7 @@ Log a meal in seconds: **describe it or snap a photo**, and Apple Intelligence e
 - **Calorie balance of the last 7 days:** eaten vs. burned, as an average deficit (green) or surplus (orange) per day
 - **Macros:** protein, fat and carbs, with color scales for protein and fat (goal: *lose fat, build muscle*)
 - **Today:** what you have eaten so far today, in gray
+- **Left for today:** how many calories and how much protein you can still eat to reach your goal
 
 All data comes from **Apple Health**. No accounts, no extra app servers.
 
@@ -56,7 +57,7 @@ Choose one of the two ways:
 For a German widget, change `LANGUAGE = "en"` to `LANGUAGE = "de"` at the top of the script.
 
 ### 3. Add the "Plate Sync" shortcut
-This shortcut reads Apple Health and hands the numbers to the widget.
+This shortcut reads Apple Health and hands the numbers to the widget. The script from point 1 is needed by the widget and by both shortcuts.
 
 1. Add the script [**ScriptPlate-Store.js**](ScriptPlate-Store.js) to Scriptable, the same way as in step 2. The name must be exactly `ScriptPlate-Store`. Run it once in Scriptable; it creates the folder `ScriptPlate` for your meal log.
 2. Open [**Plate Sync.shortcut**](shortcuts/Plate%20Sync.shortcut) and tap the **download** button (or **View raw**).
@@ -115,6 +116,16 @@ const WEIGHT_KG = null;           // your weight, e.g. 80 – only if it is not 
 const TARGET_WEIGHT_KG = null;    // optional: rate protein and fat based on your target weight
 ```
 
+Your **goals** are in the file `settings.json` in iCloud Drive › Scriptable › ScriptPlate. It is created when you run **ScriptPlate-Store** once:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `targetDeficit` | `500` | planned deficit in kcal per day (negative for a surplus) |
+| `proteinPerKg` | `2` | protein goal in g per kg body weight |
+| `targetWeight` | `null` | optional: rate protein and fat, and set the protein goal, based on this weight in kg |
+
+The widget takes your average expenditure, subtracts the planned deficit and what you have eaten today, and shows the rest, e.g. **660 left · P 54 g**. The second number is the protein you still need.
+
 The color levels for protein and fat can be changed as well – see [docs/TECHNICAL.md](docs/TECHNICAL.md#macro-rating).
 
 ---
@@ -123,13 +134,15 @@ The color levels for protein and fat can be changed as well – see [docs/TECHNI
 
 | What you see | Solution |
 |---|---|
-| "kcal.json is missing – run the shortcut once." | Run **Plate Sync** by hand (step 3). |
+| "No data yet – run the shortcut Plate Sync once." | Run **Plate Sync** by hand (step 3). |
+| "The script ScriptPlate-Store is missing in Scriptable." | Add **ScriptPlate-Store** to Scriptable (step 3). The name must match exactly. |
+| No "left" line in the widget | Update **ScriptPlate-Store** to the latest version and check `settings.json` for typing errors. |
 | "This action is trying to share … Health items, which is not allowed." | Turn on **Allow Sharing Large Amounts of Data** (step 3). |
 | "No weight – …" | Add your weight in Apple Health or set `WEIGHT_KG` in the script. |
 | Intake or macros show 0 or "–" | Apple Health has no food data for the last 7 days. If you use a food app, check that it may write to Health. |
 | "Updated" time is orange | The data is older than 26 hours. Log a meal or run **Plate Sync**. |
-| Today's values show 0 after midnight | Normal – they reset until the shortcut runs again on the new day. |
-| The widget does not refresh | iOS decides when widgets are redrawn. Tap the widget to load the latest data. |
+| Today's values show 0 after midnight | Normal – a new day has started. |
+| The widget does not refresh, or a meal from another device is missing | iOS decides when widgets are redrawn, and iCloud needs a moment to copy the log. Tap the widget to load the latest data. |
 | Something else | [Open an issue](../../issues) and describe what you see (a screenshot helps). |
 
 ---

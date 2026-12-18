@@ -300,6 +300,21 @@ function createStore(options = {}) {
     };
   }
 
+  // What is left to eat today. Both goals are null if the values they need are
+  // missing. A negative rest means that you ate more than planned.
+  //   expenditure, weight   from week(); a target weight can be used instead
+  //   kcal, p               eaten today, from totals()
+  async function budget({ expenditure, weight, kcal, p }) {
+    const { targetDeficit, proteinPerKg } = await settings();
+    const known = (...values) => values.every((x) => typeof x === "number" && Number.isFinite(x));
+    const goal = known(expenditure, targetDeficit) ? Math.round(expenditure - targetDeficit) : null;
+    const proteinGoal = known(weight, proteinPerKg) ? Math.round(weight * proteinPerKg) : null;
+    return {
+      goal, left: goal != null && known(kcal) ? Math.round(goal - kcal) : null,
+      proteinGoal, proteinLeft: proteinGoal != null && known(p) ? Math.round(proteinGoal - p) : null,
+    };
+  }
+
   // ----- Sync -----
   // Meals that still have to be copied to Apple Health (e.g. from the Mac)
   async function pending() {
@@ -430,8 +445,8 @@ function createStore(options = {}) {
   }
 
   // ----- Old widget -----
-  // Until the widget reads the log, it gets its numbers from kcal.json: the
-  // averages from the last sync and today's totals from the log. Before the
+  // Widgets before version 2 get their numbers from kcal.json, and the current
+  // one falls back to it: the averages from the last sync and today's totals from the log. Before the
   // first sync of the day nothing is written, so the file keeps its old date.
   async function writeOldWidget() {
     if (!(await syncedToday())) return;
@@ -535,7 +550,7 @@ function createStore(options = {}) {
   }
 
   return {
-    device, root, setup, add, update, remove, meals, totals, week, healthDays, pending, markSynced, saveHealth, runSync,
+    device, root, setup, add, update, remove, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
     settings, saveSettings, favorites, saveFavorite, removeFavorite, choices, product, exportCSV, handle,
   };
 }
