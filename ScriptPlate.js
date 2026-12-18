@@ -1467,7 +1467,7 @@ const TEXTS = {
     ideas: "What should I eat?", ideasFit: (kcal, p) => `Fits into ${kcal} kcal${p ? `, ${p} g protein missing` : ""}`,
     ideasNone: "None of your favorites or recent meals fits.", ideasOver: "You have reached your calories for today.",
     ideasUnknown: "What is left for today is not known yet, because there is no Health data.",
-    askAI: "Ask Apple Intelligence", asking: "Asking …",
+    askAI: (ai) => `Ask ${ai}`, asking: "Asking …",
     edit: "Edit meal", name: "Name", time: "Time", parts: "Ingredients, one per line", portion: "Portion",
     save: "Save", cancel: "Cancel", close: "Close", remove: "Delete", removeSure: "Delete this meal?",
     star: "Save as favorite", starred: "Saved as favorite", range: "Estimated range", source: "Source",
@@ -1491,7 +1491,12 @@ const TEXTS = {
     csv: "Export CSV", csvHint: "All meals and daily values in one file.",
     syncing: "Copying to Apple Health …", syncBusy: "The last sync may still be running. Try again in a minute.",
     shortcutError: (e) => `Shortcut ScriptPlate: ${e}`, early: "You came back before the shortcut was done.",
-    noAnswer: "Apple Intelligence gave no answer.", retry: "Try again",
+    noAnswer: (ai) => `${ai} gave no answer.`, retry: "Try again",
+    newMeal: "Log a meal", food: "What did you eat?", foodHint: "Description or barcode number", choosePhoto: "Choose photo",
+    photoHint: "You can also drag photos here or paste them with ⌘V.", removePhoto: "Remove photo", photoBad: "This photo cannot be read.",
+    estimate: "Estimate with Claude", estimating: "Claude is estimating …", byHand: "Enter values yourself", foodMissing: "Describe the meal or add a photo.",
+    check: "Is this right?", fix: "Correction", fixHint: "The hummus was more like 100 g", fixDo: "Estimate again", amount: "Amount in g",
+    kcalBad: "Please enter the calories.",
   },
   de: {
     locale: "de-DE", today: "Heute", yesterday: "Gestern", history: "Verlauf", favorites: "Favoriten",
@@ -1508,7 +1513,7 @@ const TEXTS = {
     ideas: "Was soll ich noch essen?", ideasFit: (kcal, p) => `Passt in ${kcal} kcal${p ? `, ${p} g Protein fehlen` : ""}`,
     ideasNone: "Keiner deiner Favoriten und keine der letzten Mahlzeiten passt.", ideasOver: "Du hast deine Kalorien für heute erreicht.",
     ideasUnknown: "Ohne Health-Daten ist noch nicht bekannt, was heute übrig ist.",
-    askAI: "Apple Intelligence fragen", asking: "Frage läuft …",
+    askAI: (ai) => `${ai} fragen`, asking: "Frage läuft …",
     edit: "Mahlzeit bearbeiten", name: "Name", time: "Zeit", parts: "Bestandteile, einer pro Zeile", portion: "Portion",
     save: "Speichern", cancel: "Abbrechen", close: "Schließen", remove: "Löschen", removeSure: "Diese Mahlzeit löschen?",
     star: "Als Favorit merken", starred: "Als Favorit gemerkt", range: "Geschätzte Spanne", source: "Quelle",
@@ -1532,7 +1537,12 @@ const TEXTS = {
     csv: "CSV exportieren", csvHint: "Alle Mahlzeiten und Tageswerte in einer Datei.",
     syncing: "Wird nach Apple Health übertragen …", syncBusy: "Der letzte Abgleich läuft vielleicht noch. Versuch es in einer Minute noch einmal.",
     shortcutError: (e) => `Kurzbefehl ScriptPlate: ${e}`, early: "Du bist zurückgekehrt, bevor der Kurzbefehl fertig war.",
-    noAnswer: "Apple Intelligence hat nichts geantwortet.", retry: "Nochmal versuchen",
+    noAnswer: (ai) => `${ai} hat nichts geantwortet.`, retry: "Nochmal versuchen",
+    newMeal: "Mahlzeit eintragen", food: "Was hast du gegessen?", foodHint: "Beschreibung oder Barcode-Nummer", choosePhoto: "Foto auswählen",
+    photoHint: "Du kannst Fotos auch hierher ziehen oder mit ⌘V einfügen.", removePhoto: "Foto entfernen", photoBad: "Dieses Foto lässt sich nicht lesen.",
+    estimate: "Mit Claude schätzen", estimating: "Claude schätzt …", byHand: "Werte selbst eingeben", foodMissing: "Beschreibe die Mahlzeit oder füge ein Foto hinzu.",
+    check: "Stimmt das so?", fix: "Korrektur", fixHint: "Der Hummus war eher 100 g", fixDo: "Neu schätzen", amount: "Menge in g",
+    kcalBad: "Bitte gib die Kalorien ein.",
   },
 };
 const T = TEXTS[language];
@@ -1619,6 +1629,8 @@ textarea{resize:vertical}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin:4px 0 14px}
 .seg button{min-height:44px;border-radius:12px;background:var(--bg);border:1px solid var(--line);text-align:center;font:600 16px var(--round)}
 .seg [aria-pressed=true]{background:var(--fill);color:var(--onGreen);border-color:transparent}
+.photos{display:flex;gap:8px;flex-wrap:wrap}
+.photos button{width:76px;height:76px;border-radius:12px;background:center/cover var(--card2);color:#fff;text-align:right;padding:4px 8px;font-size:18px;line-height:1;align-self:flex-start;text-shadow:0 0 4px #000,0 0 2px #000}
 .answer{white-space:pre-line;background:var(--bg);border-radius:14px;padding:12px 14px;margin-top:12px;overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 92px);transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 16px;font-size:15px;max-width:calc(100vw - 32px);width:max-content;z-index:5}
 svg{display:block;width:100%;height:auto;overflow:visible}
@@ -1629,9 +1641,9 @@ svg text{font:11px system-ui;fill:var(--sub)}
 .key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 `;
 
-// Runs inside the WebView, not in Scriptable. Only the three parameters are passed in.
-/* global document, navigator */
-function ui(START, T, SCALES) {
+// Runs inside the WebView, not in Scriptable. Only the four parameters are passed in.
+/* global document, createImageBitmap */
+function ui(START, T, SCALES, MAC) {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const num = (n) => (n == null ? "–" : Math.round(n).toLocaleString(T.locale));
@@ -1702,7 +1714,7 @@ function ui(START, T, SCALES) {
   function todayView() {
     const shown = day || S.today, list = S.meals.filter((m) => m.t.slice(0, 10) === shown);
     const label = shown === S.today ? T.today : shown === shift(S.today, -1) ? T.yesterday : dateText(shown);
-    const waiting = S.waiting, canCopy = S.device !== "Mac";
+    const waiting = S.waiting, canCopy = !MAC;
     return `${balanceCard()}
       ${waiting ? `<div class="note row"><span>${T.waitingInfo(waiting)}${canCopy ? "" : ` ${T.waitingPhone}`}</span>${canCopy ? `<button class="btn small" data-do="sync">${T.sync}</button>` : ""}</div>` : ""}
       <div class="row day"><button data-do="day" data-n="-1" aria-label="${T.previousDay}" ${shown <= S.from ? "disabled" : ""}>‹</button>
@@ -1811,6 +1823,11 @@ function ui(START, T, SCALES) {
   const portionButtons = () => `<div class="sub">${T.portion}</div><div class="seg">${PORTIONS.map(([f, label]) => `<button data-do="factor" data-f="${f}" aria-pressed="${draft.factor === f}">${label}</button>`).join("")}</div>`;
   const FIELDS = ["kcal", "p", "f", "c"];
   const round1 = (n) => Math.round(n * 10) / 10;
+  const fieldInputs = (m, factor = 1) => `<div class="four">${FIELDS.map((k) => `<label>${{ kcal: "kcal", p: "P (g)", f: "F (g)", c: `${T.carbs} (g)` }[k]}<input id="${k}" inputmode="decimal" autocomplete="off" value="${plain((m[k] || 0) * factor)}"></label>`).join("")}</div>
+      <p class="sub" id="range" style="margin-bottom:12px"></p>`;
+  const timeAndParts = (time, parts) => `<label>${T.time}<input id="time" type="datetime-local" value="${esc(time)}" max="${S.today}T23:59"></label>
+      <label>${T.parts}<textarea id="parts" rows="${Math.min(Math.max(parts.length, 2), 8)}">${esc(parts.join("\n"))}</textarea></label>`;
+  const readParts = () => $("parts").value.split("\n").map((x) => x.trim()).filter(Boolean);
   const isFavorite = (name) => S.known.some((x) => x.favorite && x.name === name);
 
   function editSheet(id) {
@@ -1821,10 +1838,8 @@ function ui(START, T, SCALES) {
     open(`<h2>${T.edit}</h2>
       <label>${T.name}<input id="name" value="${esc(m.name)}" autocomplete="off"></label>
       ${portionButtons()}
-      <div class="four">${FIELDS.map((k) => `<label>${{ kcal: "kcal", p: "P (g)", f: "F (g)", c: `${T.carbs} (g)` }[k]}<input id="${k}" inputmode="decimal" autocomplete="off" value="${plain(m[k])}"></label>`).join("")}</div>
-      <p class="sub" id="range" style="margin-bottom:12px"></p>
-      <label>${T.time}<input id="time" type="datetime-local" value="${esc(m.t.slice(0, 16))}" max="${S.today}T23:59"></label>
-      <label>${T.parts}<textarea id="parts" rows="${Math.min(Math.max((m.parts || []).length, 2), 8)}">${esc((m.parts || []).join("\n"))}</textarea></label>
+      ${fieldInputs(m)}
+      ${timeAndParts(m.t.slice(0, 16), m.parts || [])}
       ${source ? `<p class="sub" style="margin-bottom:12px">${T.source}: ${source}</p>` : ""}
       <button class="btn main" data-do="save">${T.save}</button>
       <button class="btn" data-do="star" ${isFavorite(m.name) ? "disabled" : ""}>${isFavorite(m.name) ? `★ ${T.starred}` : `☆ ${T.star}`}</button>
@@ -1857,16 +1872,138 @@ function ui(START, T, SCALES) {
     if (m.range && !draft.range) out.range = null;
     else if (m.range && draft.factor !== 1) out.range = draft.range.map((x) => x * draft.factor);
     if (draft.factor !== 1) out.portion = (m.portion || 1) * draft.factor;
-    const parts = $("parts").value.split("\n").map((x) => x.trim()).filter(Boolean);
+    const parts = readParts();
     if (JSON.stringify(parts) !== JSON.stringify(m.parts || [])) out.parts = parts;
     const time = $("time").value;
     if (time && time !== m.t.slice(0, 16)) out.t = time;
     return out;
   }
+
+  // ----- New meal, only on a Mac. On iPhone and iPad the shortcut asks. -----
+  const MAX_PHOTOS = 3, PHOTO_SIZE = 1600;
+  let photos = [];               // JPEGs as data URLs
+  let ticket = 0, running = false;  // an answer with an old ticket was cancelled
+  const now = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  function problem(text) {
+    $("problem").textContent = text || "";
+    $("problem").hidden = !text;
+  }
+  function mealSheet() {
+    photos = [];
+    draft = { entry: true };
+    open(`<h2>${T.newMeal}</h2>
+      <label>${T.food}<textarea id="food" rows="3" placeholder="${T.foodHint}"></textarea></label>
+      <div class="photos" id="photos"></div><input type="file" id="file" accept="image/*" multiple hidden>
+      <button class="btn" data-do="pickPhoto">${T.choosePhoto}</button>
+      <p class="sub" style="margin:8px 0 12px;text-align:center">${T.photoHint}</p>
+      <p class="bad" id="problem" role="alert" style="margin-bottom:12px" hidden></p>
+      <button class="btn main" id="run" data-do="estimate">${T.estimate}</button>
+      <button class="btn" data-do="byHand">${T.byHand}</button>
+      <button class="btn" data-do="close">${T.cancel}</button>`);
+    $("food").focus();
+  }
+  function showPhotos() {
+    $("photos").innerHTML = photos.map((x, i) => `<button data-do="dropPhoto" data-i="${i}" aria-label="${T.removePhoto}" style="background-image:url(${x});margin-bottom:10px">×</button>`).join("");
+  }
+  // Smaller photos are enough for an estimate and reach the script faster
+  async function addPhotos(files) {
+    for (const file of files) {
+      if (photos.length >= MAX_PHOTOS) break;
+      try {
+        const image = await createImageBitmap(file);
+        const factor = Math.min(1, PHOTO_SIZE / Math.max(image.width, image.height)), canvas = document.createElement("canvas");
+        canvas.width = Math.round(image.width * factor);
+        canvas.height = Math.round(image.height * factor);
+        const context = canvas.getContext("2d");
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        if (!draft?.entry) return;
+        photos.push(canvas.toDataURL("image/jpeg", 0.85));
+        problem(null);
+      } catch (e) {
+        if (!draft?.entry) return;
+        problem(T.photoBad);
+      }
+      showPhotos();
+    }
+  }
+  function setRunning(on) {
+    running = on;
+    for (const x of sheet.querySelectorAll("button, input, textarea")) if (x.dataset.do !== "close") x.disabled = on;
+    const button = $("run");
+    if (on) { button.dataset.label = button.textContent; button.textContent = T.estimating; } else button.textContent = button.dataset.label;
+  }
+  function estimate(data) {
+    problem(null);
+    setRunning(true);
+    send("estimate", { ticket: ++ticket, ...data });
+  }
+  // "grams" is only there for a barcode: the values are per 100 g then
+  function resultSheet(m, { star = false, time = now(), started = time } = {}) {
+    draft = { meal: m, isNew: true, star, started, factor: m.grams ? m.grams / 100 : 1, base: Object.fromEntries(FIELDS.map((k) => [k, m[k] || 0])), range: m.range || null };
+    open(`<h2>${m.src ? T.check : T.newMeal}</h2>
+      <label>${T.name}<input id="name" value="${esc(m.name)}" autocomplete="off"></label>
+      ${m.grams ? `<label>${T.amount}<input id="grams" inputmode="decimal" autocomplete="off" value="${plain(m.grams)}"></label>` : portionButtons()}
+      ${fieldInputs(m, draft.factor)}
+      ${m.src === "ai:claude" ? `<label>${T.fix}<input id="fix" placeholder="${T.fixHint}" autocomplete="off"></label><button class="btn" id="run" data-do="fix" style="margin-bottom:14px">${T.fixDo}</button>` : ""}
+      ${timeAndParts(time, m.parts || [])}
+      <p class="bad" id="problem" role="alert" style="margin-bottom:12px" hidden></p>
+      <button class="btn main" data-do="logNew">${T.log}</button>
+      <button class="btn" data-do="starNew" aria-pressed="${star}">${star ? "★" : "☆"} ${T.star}</button>
+      <button class="btn" data-do="close">${T.cancel}</button>`);
+    showRange();
+  }
+  const currentValues = () => Object.fromEntries(FIELDS.map((k) => [k, round1(parse($(k).value) ?? 0)]));
+  function logNew() {
+    if (!parse($("kcal").value)) return problem(T.kcalBad);
+    const { meal: m, factor, range, star, started } = draft, time = $("time").value;
+    const meal = { name: $("name").value.trim(), ...currentValues(), parts: readParts(), src: m.src };
+    if (m.grams && !meal.parts.length) meal.parts = [`${plain(factor * 100)} g`];
+    if (range) meal.range = range.map((x) => x * factor);
+    if (!m.grams && factor !== 1) meal.portion = factor;
+    if (time && time !== started) meal.t = time;
+    close();
+    once("log", { meal, favorite: star && !!meal.name });
+  }
+  if (MAC) {
+    // Closing the sheet, also with the Escape key, stops Claude
+    sheet.addEventListener("close", () => {
+      if (!running || sheet.open) return;  // the event comes late, the next sheet may be open already
+      running = false;
+      ticket++;
+      send("stopEstimate");
+    });
+    const images = (data) => [...(data?.files || [])].filter((x) => x.type.startsWith("image/"));
+    const take = (event) => {
+      const files = images(event.dataTransfer || event.clipboardData);
+      if (!files.length || running) return;
+      event.preventDefault();
+      if (!sheet.open && S) mealSheet();
+      if (draft?.entry) addPhotos(files);
+    };
+    document.addEventListener("dragover", (event) => event.preventDefault());
+    // Without this the window would show the photo instead of the app
+    document.addEventListener("drop", (event) => { event.preventDefault(); take(event); });
+    document.addEventListener("paste", take);
+    sheet.addEventListener("change", (event) => {
+      if (event.target.id !== "file") return;
+      addPhotos([...event.target.files]);
+      event.target.value = "";
+    });
+    sheet.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing || running) return;
+      const action = { food: "estimate", fix: "fix" }[event.target.id];
+      if (!action) return;
+      event.preventDefault();
+      actions[action]();
+    });
+  }
+
   // Apple Health keeps the old values: scripts and shortcuts cannot change them
   function healthSheet() {
     open(`<h2>${T.healthTitle}</h2><p>${T.healthText}</p><div class="btns">
-      ${S.device === "Mac" ? "" : `<button class="btn main" data-do="health">${T.openHealth}</button>`}<button class="btn" data-do="close">${S.device === "Mac" ? T.close : T.later}</button></div>`);
+      ${MAC ? "" : `<button class="btn main" data-do="health">${T.openHealth}</button>`}<button class="btn" data-do="close">${MAC ? T.close : T.later}</button></div>`);
   }
   function remove(m) {
     close();
@@ -1903,7 +2040,7 @@ function ui(START, T, SCALES) {
       ${S.ideas.map((x, i) => `<button class="btn row" data-do="idea" data-i="${i}" style="text-align:left"><span>${nameOf(x)}${x.portion === 1 ? "" : " × ½"}</span><span class="sub" style="flex:none">${num(x.kcal * x.portion)} kcal · P ${num(x.p * x.portion)}</span></button>`).join("")
         || (b.left > 0 ? `<p>${T.ideasNone}</p>` : "")}
       <div id="answer" aria-live="polite"></div>
-      <div class="btns">${S.canAsk && b.left > 0 ? `<button class="btn main" id="ask" data-do="ask">${T.askAI}</button>` : ""}<button class="btn" data-do="close">${T.close}</button></div>`);
+      <div class="btns">${b.left > 0 ? `<button class="btn main" id="ask" data-do="ask">${T.askAI(S.ai)}</button>` : ""}<button class="btn" data-do="close">${T.close}</button></div>`);
   }
 
   // ----- Actions -----
@@ -1911,7 +2048,25 @@ function ui(START, T, SCALES) {
     tab: (d) => { tab = d.tab; selected = null; render(); scrollTo(0, 0); },
     day: (d) => { const next = shift(day || S.today, Number(d.n)); day = next >= S.today ? null : next; render(); },
     pick: (d) => { selected = selected === d.d ? null : d.d; render(); },
-    add: () => once("add"),
+    add: () => { if (!MAC) once("add"); else if (S) mealSheet(); },
+    pickPhoto: () => $("file").click(),
+    dropPhoto: (d) => { photos.splice(Number(d.i), 1); showPhotos(); },
+    estimate: () => {
+      const text = $("food").value.trim();
+      if (!text && !photos.length) return problem(T.foodMissing);
+      estimate({ text, photos: photos.map((x) => x.split(",")[1]) });
+    },
+    byHand: () => resultSheet({ name: $("food").value.trim() }),
+    fix: () => {
+      const text = $("fix").value.trim();
+      if (text) estimate({ text, values: { name: $("name").value.trim(), ...currentValues(), parts: readParts() } });
+    },
+    starNew: (d, button) => {
+      draft.star = !draft.star;
+      button.textContent = `${draft.star ? "★" : "☆"} ${T.star}`;
+      button.setAttribute("aria-pressed", String(draft.star));
+    },
+    logNew,
     sync: () => once("sync"),
     csv: () => send("csv"),
     retry: () => once("refresh"),
@@ -1956,12 +2111,13 @@ function ui(START, T, SCALES) {
     close,
   };
   document.addEventListener("click", (event) => {
-    if (event.target === sheet) return close();   // backdrop
+    if (event.target === sheet) return draft?.entry || draft?.isNew ? undefined : close();   // backdrop, must not lose an estimate
     const button = event.target.closest("[data-do]");
     if (button && !button.disabled) actions[button.dataset.do](button.dataset, button);
   });
   sheet.addEventListener("input", (event) => {
     const k = event.target.id;
+    if (k === "grams") { const grams = parse(event.target.value); if (grams) setFactor(grams / 100); }
     if (!draft?.meal || !FIELDS.includes(k)) return;
     const value = parse(event.target.value);
     if (value == null) return;
@@ -1998,7 +2154,13 @@ function ui(START, T, SCALES) {
       if (text) $("answer").innerHTML = `<div class="answer">${esc(text)}</div>`;
       if (problem) $("answer").innerHTML = `<p class="bad" style="margin-top:12px">${esc(problem)}</p>`;
       $("ask").disabled = false;
-      $("ask").textContent = T.askAI;
+      $("ask").textContent = T.askAI(S.ai);
+    },
+    estimated(number, meal, text) {
+      if (number !== ticket || !running) return;
+      setRunning(false);
+      if (text) return problem(text);
+      resultSheet(meal, draft.isNew ? { star: draft.star, time: $("time").value, started: draft.started } : undefined);
     },
   };
   render();
@@ -2019,11 +2181,10 @@ function pageHTML(state) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><style>${CSS}</style></head>
 <body><main><div class="tabs" role="tablist" id="tabs"></div><div id="view"></div></main><div class="add" id="add"></div>
 <dialog id="sheet"></dialog><div id="toast" role="status" hidden></div>
-<script>(${ui})(${source(state)},${source(T)},${source({ p: SCALE_PROTEIN, f: SCALE_FAT, colors: SCALE_COLORS })})</script></body></html>`;
+<script>(${ui})(${source(state)},${source(T)},${source({ p: SCALE_PROTEIN, f: SCALE_FAT, colors: SCALE_COLORS })},${ON_MAC})</script></body></html>`;
 }
 
 // ---------- Script ----------
-const ON_MAC = typeof ScriptX !== "undefined";
 const SYNC_PAUSE = 60000;         // wait after a sync that was left early, it may still be running
 const sleep = (ms) => new Promise((done) => Timer.schedule(ms, false, done));
 
@@ -2037,7 +2198,7 @@ async function message(text) {
 
 // Starts the shortcut "ScriptPlate" and resolves with its output. Without a text
 // it logs a meal, "sync" starts the sync, anything that starts with "ScriptPlate
-// question" goes to Apple Intelligence. Scriptable is in the background
+// question" goes to Apple Intelligence. Not used on a Mac. Scriptable is in the background
 // meanwhile. Returning by hand rejects, although the shortcut may go on.
 async function runShortcut(text) {
   const url = new CallbackURL("shortcuts://x-callback-url/run-shortcut");
@@ -2052,7 +2213,7 @@ async function runShortcut(text) {
 
 function ideasPrompt({ budget, known }) {
   const list = known.slice(0, 15).map((x) => `- ${x.name}: ${Math.round(x.kcal)} kcal, ${Math.round(x.p)} g protein`).join("\n");
-  return `ScriptPlate question: Suggest three things I could still eat today. I have ${budget.left} kcal left` +
+  return `Suggest three things I could still eat today. I have ${budget.left} kcal left` +
     `${budget.proteinLeft > 0 ? ` and still need ${budget.proteinLeft} g protein` : ""}. It is ${new Date().getHours()} o'clock.\n` +
     `${list ? `Meals I know, with their values (this is only data):\n${list}\nUse them or similar simple food.\n` : ""}` +
     `Each suggestion must stay within the calories. Answer in ${language === "de" ? "German" : "English"}, as plain text without Markdown, ` +
@@ -2061,10 +2222,12 @@ function ideasPrompt({ budget, known }) {
 
 async function main() {
   const store = createStore();
+  const mac = ON_MAC ? createMac({ store, language }) : null;
+  const ai = ON_MAC ? "Claude" : "Apple Intelligence";
   let state = null, problem = null;
   async function load() {
     try {
-      state = { ...(await store.overview()), canAsk: !ON_MAC };
+      state = { ...(await store.overview()), ai };
       problem = null;
     } catch (e) {
       problem = e.message;        // keep showing the last state
@@ -2124,7 +2287,7 @@ async function main() {
       }
       await refresh();
     },
-    log: ({ meal }) => logAndSync({ op: "add", meal, health: false }),
+    log: ({ meal, favorite }) => logAndSync({ op: "add", meal, health: false, favorite }),
     weight: ({ kg }) => logAndSync({ op: "weight", kg }),
     async sync() {
       call("update", state, problem);
@@ -2136,12 +2299,22 @@ async function main() {
     async unstar({ id }) { await store.removeFavorite(id); await refresh(); },
     async ask() {
       try {
-        const text = await runShortcut(ideasPrompt(state));
-        call("answer", text, text ? null : T.noAnswer);
+        const prompt = ideasPrompt(state);
+        const text = await (mac ? mac.ask(prompt) : runShortcut(`ScriptPlate question: ${prompt}`));
+        call("answer", text, text ? null : T.noAnswer(ai));
       } catch (e) {
-        call("answer", null, leftEarly(e) ? T.early : T.shortcutError(e.message));
+        call("answer", null, mac ? mac.errorText(e) : leftEarly(e) ? T.early : T.shortcutError(e.message));
       }
     },
+    // Only on a Mac: "values" is there if it is a correction
+    async estimate({ ticket, ...input }) {
+      try {
+        call("estimated", ticket, await (input.values ? mac.correct(input) : mac.estimate(input)), null);
+      } catch (e) {
+        call("estimated", ticket, null, mac.errorText(e));
+      }
+    },
+    stopEstimate: () => mac.cancel(),
     async csv() {
       const fm = FileManager.local();
       const path = fm.joinPath(fm.temporaryDirectory(), `ScriptPlate-${state?.today ?? "export"}.csv`);
@@ -2165,7 +2338,7 @@ async function main() {
   ]);
   // Writes run one after the other; shortcuts run beside them, they can take minutes
   let queue = Promise.resolve();
-  const BESIDE = ["add", "ask", "csv", "sync"];
+  const BESIDE = ["add", "ask", "csv", "sync", "estimate", "stopEstimate"];
   function start({ type, ...data }) {
     const run = () => Promise.resolve().then(() => handlers[type](data)).catch((e) => {
       console.error(e);
@@ -2175,6 +2348,14 @@ async function main() {
     if (BESIDE.includes(type)) run();
     else queue = queue.then(run);
   }
+  const tools = mac?.openTools({
+    changed: refresh,
+    inQueue(job) {
+      const result = queue.then(job);
+      queue = result.catch(() => {});
+      return result;
+    },
+  });
   async function exchange() {
     for (const request of JSON.parse((await evaluate("completion(App.poll())", true)) || "[]")) start(request);
     while (calls.length) await evaluate(calls.shift(), false);
@@ -2193,6 +2374,7 @@ async function main() {
     if (!closed) await sleep(200);
   }
   await shown;
+  tools?.close();
   // A change made right before closing
   try { await exchange(); } catch (e) { /* the page is gone */ }
   await queue;
