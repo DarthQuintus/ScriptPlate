@@ -46,7 +46,7 @@ The line is left out if the expenditure, today's meals or `settings.json` cannot
 
 The small widget shows only the deficit or surplus. The lock screen shows what is left for today and the 7-day balance. The large widget adds target ranges for protein (in grams) and fat (in g/kg).
 Supported sizes: small, medium, large, plus lock screen (rectangular and inline).
-The interface is available in English and German (`LANGUAGE` setting).
+The interface is available in English and German, see [Language](#the-app-srcappjs).
 
 ## Macro rating
 
@@ -77,6 +77,7 @@ Source: [`shortcuts/ScriptPlate.cherri`](../shortcuts/ScriptPlate.cherri). There
 | Input | Part |
 |---|---|
 | none | [log a meal](#logging-a-meal), the menu can also start the sync |
+| `ScriptPlate day 2026-12-17` | the same for an earlier day: the shortcut does not write to Apple Health itself, it only logs the meal (at noon of that day), and the sync copies it with its date |
 | `sync` | [sync with Apple Health](#the-sync) |
 | text with `ScriptPlate question` | passes it to Apple Intelligence (`Use Model`, Private Cloud Compute) and returns the answer as text |
 
@@ -164,18 +165,25 @@ python3 build.py ScriptPlate.cherri
 ```
 
 [`build.py`](../shortcuts/build.py) needs Cherri, Python 3 and curl (built with Cherri 2.4.0). It compiles the file with Cherri, restores the raw Health parameters (Cherri 2.4 converts them into a format Shortcuts does not accept there), turns the numbers in the Health filters into whole numbers (Cherri writes them as decimals like `4.0`, and iOS then does not recognize the *Weight* filter), and signs the result. iOS only imports signed shortcuts: on a Mac the script uses the built-in `shortcuts sign` command, on other systems RoutineHub's signing service (HubSign).
+The shortcut is in English and German. Shortcuts cannot ask for the language of the device, so it looks at the name of the weekday. Menu items cannot be variables, so each of the two menus is there twice; all other texts are variables.
 Cherri has no built-in Health actions yet, so `Find Health Samples`, `Log Health Sample` and `Get Details of Health Sample` are declared as custom actions with their raw Shortcuts parameters at the top of each file.
 
 ## The app (`src/app.js`)
 
 It has two parts. `ui()` is the page and runs inside a `WebView`. The rest runs in Scriptable: it reads and writes the files through the store and starts the shortcuts. The page has no access to Scriptable, so it collects its requests in a list. The script fetches the list about five times per second (`App.poll()`) and answers with the complete new state (`App.update()`).
 
+- **Layout:** the tabs and the buttons at the bottom are fixed, only `main` in between scrolls. On iPhone and iPad in portrait, the icon (`src/icon.js`) and the title are between *Close* and the share button of Scriptable: the page is below that transparent bar, which iOS reports as a safe area of 60 px or more at the top.
+- **Text size:** all sizes are in `rem`. `measure()` reads the text size of iOS (`-apple-system-body`, 17 px by default, at most 34 px here) and sets it for the page. From 22 px on, the class `big` puts things below each other.
 - **+ Meal** (iPhone and iPad) starts the shortcut with a `CallbackURL`, and Shortcuts returns to the app afterwards. The app also reloads the log whenever it becomes visible again, because the callback is lost if you switch back by hand.
 - **Favorites** go straight to the log with `"health": false`, then the app starts the shortcut with `sync`, which copies them to Apple Health and marks them as synced. If that fails, the meal stays marked as waiting and the next sync copies it. After a sync that was left early, the app waits one minute before it starts another one, so that two runs cannot write the same meal. On a Mac, the meal waits for the next sync on the iPhone or iPad.
 - **Weight** takes the same way as a favorite. The app and the widget use it at once. As soon as a later sync has read Apple Health, only the value there counts, so you correct a wrong weight in the Health app.
+- **Manual** (iPhone and iPad, on a Mac in the sheet of **+ Meal**) logs typed values like a favorite.
+- **Earlier days:** if one is shown, **+ Meal** sends it to the shortcut and **Manual** starts with noon of that day.
+- **Deleting** does not ask, but can be undone: `restore` in the store writes the meal again with a higher version.
 - **Changes** only affect the log. If the meal is in Apple Health already, the app explains that and opens the Health app. Typing in other calories removes the estimated range, a portion factor scales it.
 - **What should I eat?** lists up to three favorites or meals of the last 7 days that fit into the remaining calories, whole or as a half portion, sorted by how much of the missing protein they cover (`suggest` in the store). *Ask Apple Intelligence* sends what is left and up to 15 known meals to the shortcut, which returns the answer as text. On a Mac, the button asks Claude.
 - **Your expenditure** (`ownExpenditure`): average intake − weight change per day × 7,700 kcal. The weight change is the slope of a line through all weights of the last 35 days; the ± value is twice its standard error. It is only shown with at least 8 weights over at least 21 days and meals on at least 80 % of these days. Days that were logged only partly make the result too low.
+- **Language** (sliders button): automatic, German or English, stored as `language` in `settings.json` (`null` is automatic: German on a German device, otherwise English). `language()` in the store decides at every start, for app, widget, menu bar and weekly review. The open app switches at once (`App.language()`). The shortcut does not know this setting and uses the language of the device.
 - **Goals** (sliders button): deficit or surplus (0–2,000 kcal), protein per kg (0.5–4 g) and an optional target weight. The page checks the values, `saveSettings` writes them to `settings.json` and keeps all other keys. App, widget and menu bar read them the next time they load.
 - **CSV**: comma-separated, or with semicolons and decimal commas if the app runs in German.
 
@@ -202,13 +210,13 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 | `health.json` | daily values from Apple Health: `{"updated": …, "dev": …, "weight": …, "days": [{"d", "rest", "active", "kcal", "p", "f", "c", "weight"}]}` |
 | `sync.iPhone.json`, `sync.iPad.json` | `{"ids": […]}`: meals and weights this device has copied to Apple Health |
 | `favorites.json` | favorite meals |
-| `settings.json` | `targetDeficit` (kcal per day), `proteinPerKg`, `fatPerKg`, `targetWeight` |
+| `settings.json` | `targetDeficit` (kcal per day), `proteinPerKg`, `fatPerKg`, `targetWeight`, `language` |
 
 - The log is append-only. A change is a new line with the same `id` and a higher version `v`, a deletion is a line with `"deleted": true`. The highest version wins; if two devices wrote the same version, the later change wins.
 - Each device writes only its own files, so iCloud has no conflicts to resolve.
 - Open the app once to create the folder, `settings.json` and `favorites.json`.
 
-**In the code:** `createStore()` returns the functions `add`, `logFavorite`, `update`, `remove`, `addWeight`, `meals`, `totals`, `week`, `budget`, `ownExpenditure`, `review`, `suggest`, `overview`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
+**In the code:** `createStore()` returns the functions `add`, `logFavorite`, `update`, `remove`, `restore`, `addWeight`, `meals`, `totals`, `week`, `budget`, `ownExpenditure`, `review`, `suggest`, `overview`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `language`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
 
 **From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `synced`, `weight`, `health`, `barcode`, `choices`, `favorites`, `csv` or `status`:
 
@@ -226,13 +234,12 @@ At the top of `ScriptPlate.js`:
 
 | Constant | Default | Meaning |
 |---|---|---|
-| `LANGUAGE` | `null` | `"en"`, `"de"` or `null` for the language of the device |
 | `LEVELS_PROTEIN`, `LEVELS_FAT` | see above | limits of the color levels |
 | `SCALE_PROTEIN`, `SCALE_FAT` | see above | range of the color scales |
 
 In the widget part (`src/widget.js`): `STALE_HOURS` (26, data older than this is marked orange) and `REFRESH_MIN` (15, requested update interval in minutes).
 
-An update replaces the script, so note your changes first. Your goals are set in the app, stored in `settings.json`, and stay.
+An update replaces the script, so note your changes first. Your goals and the language are set in the app, stored in `settings.json`, and stay.
 
 ## Notes and limitations
 

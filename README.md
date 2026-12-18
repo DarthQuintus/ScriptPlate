@@ -1,206 +1,222 @@
-# 🔥 ScriptPlate
+<div align="center">
 
-**See at a glance whether you are in a calorie deficit – right on your home screen, without opening an app.**
+**English** · [Deutsch](README.de.md)
 
-Log a meal in seconds: **describe it or snap a photo**, and Apple Intelligence estimates calories and macros and saves them to Apple Health. Packaged food works by **barcode**, and meals you eat often with one tap. The widget updates right away.
+<img src="docs/icon.png" width="128" alt="ScriptPlate icon: two braces on fire">
 
-<p align="center">
-  <img src="docs/widget-medium.png" width="480" alt="Medium widget showing a 7-day calorie balance, rated macros with color scales and today's totals">
-  <br>
-  <sub>Medium widget (example values)</sub>
-</p>
+# ScriptPlate
 
-## What the widget shows
+**Your calorie balance on the home screen. Logging a meal takes seconds.**
 
-- **Calorie balance of the last 7 days:** eaten vs. burned, as an average deficit (green) or surplus (orange) per day
-- **Macros:** protein, fat and carbs, with color scales for protein and fat (goal: *lose fat, build muscle*)
-- **Today:** what you have eaten so far today, in gray
-- **Left for today:** how many calories and how much protein you can still eat to reach your goal
+[**⬇︎ Get the script**](ScriptPlate.js) · [**⬇︎ Get the shortcut**](shortcuts/ScriptPlate.shortcut)
 
-## What the app shows
+iPhone, iPad and Mac · runs in the free app Scriptable · English and German
 
-ScriptPlate is also a small app inside Scriptable:
+</div>
 
-<p align="center">
-  <img src="docs/app-today.png" width="240" alt="Today: 7-day balance, calories left and the meals of the day">
-  <img src="docs/app-history.png" width="240" alt="History: balance per day and weight of the last 30 days">
-  <img src="docs/app-goals.png" width="240" alt="Goals: planned deficit, protein goal and target weight">
-  <br>
-  <sub>Today, History and Goals (example values)</sub>
-</p>
+![The app with its three tabs Today, History and Favorites](docs/bilder/app.png)
 
-- **Today:** your balance, what is left to eat, and every meal with its values. Tap a meal to change it, swipe left to delete it.
-- **History:** balance and weight of the last 30 days, a button to log your weight, and your real calorie expenditure, calculated from your weight trend
-- **Favorites:** log a meal again with one tap
-- **What should I eat?** suggests meals that fit into what is left for today
-- **Goals:** your planned deficit, protein goal and target weight
-- **CSV export** of all meals and daily values
+<div align="center"><sub>All pictures show example values.</sub></div>
 
-All data comes from **Apple Health** and your own entries. No accounts, no extra app servers.
+## What is ScriptPlate?
 
-On a **Mac**, the same script runs in the free app [ScriptX](https://github.com/DarthQuintus/ScriptX), see [step 7](#7-optional-use-it-on-a-mac).
+You describe a meal, take a photo or scan a barcode. ScriptPlate estimates calories and macros, saves them to Apple Health and shows what is left
+for today. The widget tells you whether you were in a deficit over the last 7 days.
 
----
+It consists of **one script and one shortcut**. The script is the app and the widget and runs in [Scriptable](https://scriptable.app)
+([App Store](https://apps.apple.com/app/scriptable/id1405459188)). The shortcut connects it with Apple Health and Apple Intelligence, which only Shortcuts can do.
+There is no account and no server, your data stays in your iCloud Drive.
 
-## Before you start
+On the Mac, the same script runs in [**ScriptX**](https://github.com/DarthQuintus/ScriptX) and can do [a few things there](#on-the-mac-with-scriptx) that Scriptable can't.
 
-| You need | Why |
-|---|---|
-| An iPhone | Health data is read on the iPhone. An iPad works as well. |
-| The free app **Scriptable** | It runs the app and the widget. You do **not** need to know how to code. |
-| Meals logged in Apple Health | Easiest with the included shortcut (step 4). Without food data the widget has nothing to show. |
-| For the AI meal logging: an iPhone with **Apple Intelligence** (iPhone 15 Pro or newer, iOS 26) | The shortcut uses Apple's built-in AI model. |
-| Optional: your weight in Apple Health | Used for the protein goal and to rate protein and fat per kg. You can also enter it in the app. |
+## What do you get?
 
-> **Why two parts (shortcut + Scriptable)?**
-> Only Apple Shortcuts can read your Health data. The shortcut fetches the numbers, Scriptable shows them in the app and the widget.
+- 📝 **Many ways to log.** Text, photo, both together, barcode, favorite, or typed values without any AI.
+- 🎯 **What is left for today.** Calories and protein, calculated from your real expenditure and your goal.
+- 🔥 **7-day balance.** Eaten against burned as a daily average, so a single day doesn't throw you off.
+- 🌈 **Rated macros.** Protein and fat in g per kg body weight on a color scale from red to green.
+- 💡 **What should I eat?** Suggests favorites and recent meals that fit into the rest of the day, or asks the AI.
+- 📈 **30 days of history.** Balance per day, weight trend, protein and your own expenditure compared with the Apple Watch.
+- ⭐ **Favorites.** Meals you eat often, logged again with one tap.
+- 🧩 **Widgets in every size,** also for the lock screen.
+- 📤 **Your data is yours.** Export everything as CSV.
 
----
+![Widgets: small, medium and lock screen](docs/bilder/widgets.png)
 
-## Installation (about 5 minutes)
+## Install
 
-### 1. Install Scriptable
-[**→ Scriptable on the App Store (free)**](https://apps.apple.com/app/scriptable/id1405459188)
-Open the app once afterwards, so its folder in iCloud Drive is created.
+You need an iPhone or iPad with Scriptable. AI estimates also need **Apple Intelligence** (for example iPhone 15 Pro or newer, with iOS 26). Without it, you can use barcodes,
+favorites and typed values.
 
-### 2. Add the script
-App, widget and shortcut share one script. Choose one of the two ways:
+**1. Install Scriptable** from the [App Store](https://apps.apple.com/app/scriptable/id1405459188) and open it once. This creates its folder in iCloud Drive.
 
-**a) Save the file** (no copying)
-1. Open [**ScriptPlate.js**](ScriptPlate.js) on your iPhone and tap the **download** button.
-2. Tap **Share** → **Save to Files** → **iCloud Drive › Scriptable** → **Save**.
+**2. Add the script.** Open [ScriptPlate.js](ScriptPlate.js) on your iPhone, tap the download button and save the file to **iCloud Drive › Scriptable**.
+Then run **ScriptPlate** once in Scriptable. The name must be exactly `ScriptPlate`.
 
-**b) Copy and paste**
-1. Open [**ScriptPlate.js**](ScriptPlate.js) on your iPhone, tap **Raw**, select all and copy.
-2. In Scriptable, tap **+** at the top right, paste the text and name the script `ScriptPlate`.
+**3. Add the shortcut.** Open [ScriptPlate.shortcut](shortcuts/ScriptPlate.shortcut), tap the download button, open the file and choose **Add Shortcut**. Keep the name **ScriptPlate** here, too.
 
-Run **ScriptPlate** once in Scriptable. The app opens and creates the folder `ScriptPlate` for your data in iCloud Drive. The name of the script must be exactly `ScriptPlate`, the shortcut looks for it.
+**4. Allow access to Health.** Turn on **Settings › Apps › Shortcuts › Advanced › Allow Sharing Large Amounts of Data**, on each device.
+The shortcut passes about 200 daily values to Scriptable, and iOS blocks that otherwise. The setting applies to all your shortcuts.
+Then run the shortcut once, choose **Sync with Apple Health** and tap **Allow** when it asks.
 
-To put the app on your home screen, long-press the script and choose **Add to Home Screen**. App and widget use the language of your device (English or German).
+**5. Place the widget.** Long-press the home screen › **Edit** › **Add Widget** › **Scriptable**. Long-press the new widget › **Edit Widget** and choose
+`ScriptPlate` as the script and `Open App` for **When Interacting**.
 
-### 3. Add the shortcut
-The shortcut connects ScriptPlate with Apple Health, on iPhone and iPad.
-
-1. Open [**ScriptPlate.shortcut**](shortcuts/ScriptPlate.shortcut) and tap the **download** button (or **View raw**).
-2. Open the downloaded file (Safari downloads or the Files app) and tap **Add Shortcut**. Keep the name **ScriptPlate**.
-3. Open **Settings › Apps › Shortcuts › Advanced** and turn on **Allow Sharing Large Amounts of Data**, on each device. The shortcut passes about 200 daily values from Health to Scriptable, and iOS blocks that otherwise. The setting applies to all your shortcuts.
-4. **Run it once by hand** and choose **Sync with Apple Health**. Tap **Allow** when it asks for access to Health and Scriptable.
-
-Coming from an older version? Choose `ScriptPlate` in your widget. Then you can delete the shortcuts **Nutrition Tracking**, **Plate Sync**, **Plate Ideas** and **Kcal Deficit**, the scripts `ScriptPlate-Store`, `ScriptPlate-Widget` and `Kcal-Widget`, and the file `kcal.json`.
-
-### 4. Log your meals ⭐
-Run the shortcut **ScriptPlate** → choose **Text**, **Photo**, **Text + Photo**, **Barcode** or **Favorite or recent** → check the values → tap **Yes** or another portion size.
-Calories and macros go to Apple Health, and the widget stays up to date. The first meal of the day takes a little longer, because the shortcut then updates the 7-day average.
-
-To fill your favorites, choose **Yes, and save as favorite** when you log a meal.
-
-On the first run, allow access to the camera, Apple Intelligence, Health and Scriptable.
-
-> 💡 **Tip:** Add the shortcut to your home screen or to the Action Button – then logging a meal takes about 10 seconds.
+**Tip:** Put the shortcut on the Action Button or your home screen. The app can go there as well: long-press the script in Scriptable › **Add to Home Screen**.
 
 <details>
-<summary>Alternative: you already use a food tracking app (e.g. Yazio, MyFitnessPal, Lose It)</summary>
+<summary>Other way to add the script: copy and paste</summary>
 
-That works too, as long as the app writes to Apple Health (check: **Health app → your profile → Apps → your food app → turn on Dietary Energy, Protein, Total Fat and Carbohydrates**).
-
-Because your app does not start the sync, let an automation do it:
-1. Open Shortcuts → **Automation** → **+** → **App**.
-2. Choose your food app, select **Is Closed** and **Run Immediately**.
-3. Choose the shortcut **ScriptPlate** as the action, tap the arrow next to it and enter the text `sync` as **Input**.
-
-The 7-day balance then includes your app's data. The values for **today** only include meals logged with ScriptPlate.
-
-Do not use a time-of-day automation: Health data cannot be read while the iPhone is locked, so it often fails.
+Open [ScriptPlate.js](ScriptPlate.js), tap **Raw**, select all and copy. In Scriptable, tap **+**, paste the text and name the script `ScriptPlate`.
 </details>
 
-### 5. Place the widget
-1. Long-press an empty spot on the home screen → **Edit** → **Add Widget**.
-2. Search for **Scriptable** and choose the **medium** size (small, large and lock screen widgets work too).
-3. Long-press the new widget → **Edit Widget**:
-   - **Script:** `ScriptPlate`
-   - **When Interacting:** `Open App`
+<details>
+<summary>You come from an older version</summary>
 
-🎉 **Done!** From now on the widget updates every time you log a meal.
+Choose `ScriptPlate` in your widget. Then you can delete the shortcuts **Nutrition Tracking**, **Plate Sync**, **Plate Ideas** and **Kcal Deficit**,
+the scripts `ScriptPlate-Store`, `ScriptPlate-Widget` and `Kcal-Widget`, and the file `kcal.json`.
+</details>
 
-### 6. Use the app
-Tap the widget or run **ScriptPlate** in Scriptable. **+ Meal** opens the shortcut and returns to the app afterwards.
+<details>
+<summary>You already use another food app (e.g. Yazio, MyFitnessPal, Lose It)</summary>
 
-> **Changing meals:** Scriptable cannot change what is already in Apple Health. If you correct or delete such a meal, the app reminds you to do the same in the Health app.
+That works if the app writes to Apple Health (**Health app → your profile → Apps → your food app**: turn on Dietary Energy, Protein, Total Fat and Carbohydrates).
+An automation then starts the sync:
 
-### 7. Optional: use it on a Mac
+1. Shortcuts → **Automation** → **+** → **App**.
+2. Choose your food app, **Is Closed** and **Run Immediately**.
+3. Choose the shortcut **ScriptPlate**, tap the arrow next to it and enter `sync` as **Input**.
 
-<p align="center">
-  <img src="docs/app-mac.png" width="420" alt="Logging a meal on a Mac: description, photo and the button Estimate with Claude">
-</p>
+The 7-day balance then includes the data of your app. The values for **today** only include meals logged with ScriptPlate.
+A time-of-day automation is unreliable, because Health data cannot be read while the iPhone is locked.
+</details>
 
-1. Install [**ScriptX**](https://github.com/DarthQuintus/ScriptX) (0.8.0 or newer). It runs Scriptable scripts on a Mac and shows **ScriptPlate** from your iCloud Drive.
-2. For AI estimates, set up Claude in ScriptX under **Settings › AI**. Without it, you can enter values yourself, type a barcode number or use your favorites.
-3. Optional: give it its own icon. Download [docs/icon.png](docs/icon.png) and drag it onto the icon of the script in ScriptX.
+## Log a meal
 
-You do not need the shortcut on the Mac. A Mac has no Apple Health, so your iPhone or iPad copies the meals there with its next sync.
+Tap **+ Meal** in the app or run the shortcut directly:
 
-Right-click **ScriptPlate** in ScriptX › **Run Automatically…** for two extras:
-- **Show in Menu Bar:** balance, what is left, today's meals, and your favorites to log with one click
-- **A daily schedule, only on Sundays:** a short weekly review as a notification
+| Way | What happens |
+|---|---|
+| **Text** | You describe the meal, Apple Intelligence estimates calories, macros and ingredients. |
+| **Photo** or **Text + Photo** | The same with a picture. A short description makes the estimate better. |
+| **Barcode** | Values come from [Open Food Facts](https://world.openfoodfacts.org), you only enter the grams. |
+| **Favorite or recent** | Your favorites and the meals of the last 7 days, without AI. |
+| **Manual** (button in the app) | You type in the values yourself. |
 
-The large desktop widget has buttons for your first three favorites. While the app is open, the Claude app can also read your meals and log new ones, after you confirm each one (details in [docs/TECHNICAL.md](docs/TECHNICAL.md#on-a-mac-srcmacjs)).
+Before anything is saved, you see the values and can choose **× ½, × 1½ or × 2**, change the name or save the meal as a favorite.
+The first meal of the day takes a little longer, because the shortcut then updates the 7-day balance as well.
 
----
+**Forgot a meal?** Go back to that day in the app. **+ Meal** and **Manual** then log for that day.
 
-## Adjust it to you
+## The app
 
-Tap the **sliders button** at the top right of the app to set your **goals**:
+![Edit a meal, What should I eat? and the settings](docs/bilder/sheets.png)
+
+- **Today:** Tap a meal to change its name, portion, values, time or ingredients. Swipe left to delete it, which you can undo. A green dot means the meal is in Apple Health, an orange one
+  that it still has to be copied. **±** shows how uncertain an estimate is.
+- **What should I eat?** Up to three meals that fit, sorted by how much of the missing protein they cover. **Ask Apple Intelligence** gives you new ideas.
+- **History:** Drag across the bars to see a single day. Below are weight, protein and **Your expenditure**, which is calculated from your weight trend and shows how far off the watch is.
+  You can log your weight and export the CSV file here as well.
+- **Favorites:** **+** logs a meal right away. Tap the meal itself to choose a portion first.
+- **Goals:** Tap the sliders button at the top right.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Deficit or surplus | 500 kcal deficit | planned calories per day below or above your expenditure (0 = keep your weight) |
-| Protein goal | 2 g/kg | protein per kg body weight |
-| Target weight | empty | optional: rate protein and fat, and set the protein goal, based on this weight |
+| Deficit or surplus | 500 kcal deficit | per day, 0 keeps your weight |
+| Protein goal | 2 g/kg | per kg body weight |
+| Target weight | empty | if set, the protein goal and the ratings use it instead of your current weight |
+| Language | automatic | automatic, German or English |
 
-The app shows right away what that means per day. The goals are saved in iCloud Drive and apply to all your devices.
+The goals apply to all your devices. The shortcut always uses the language of the device.
 
-The widget takes your average expenditure, subtracts the planned deficit and what you have eaten today, and shows the rest, e.g. **660 left · P 54 g**. The second number is the protein you still need.
+## On the Mac with ScriptX
 
-The language and the color levels for protein and fat are at the top of the script – see [docs/TECHNICAL.md](docs/TECHNICAL.md#macro-rating).
+Scriptable isn't available on the Mac. [**ScriptX**](https://github.com/DarthQuintus/ScriptX) runs the same script from the same iCloud folder, so there is nothing to copy and no shortcut to install.
+ScriptPlate notices where it is running and turns on extras that **only exist in ScriptX**:
 
----
+![On the Mac: describe a meal, check the estimate of Claude, large widget with buttons](docs/bilder/mac.png)
 
-## Problems?
+- 🤖 **Estimates with Claude.** Describe the meal, drag in up to three photos or paste them with ⌘V. If something is wrong, write a correction such as “The hummus was more like 100 g”, and Claude estimates again.
+- 🧩 **A desktop widget with buttons.** The large widget logs your first three favorites with one click, without opening the app.
+- 📊 **In the menu bar.** Balance and what is left are always visible. The menu shows today's meals and logs favorites:
+
+  ```
+  🔥 −392 · 670 left
+  ─────────────────────────────────────
+  Today: 1,225 of 1,895 kcal
+  83 g protein left
+  ─────────────────────────────────────
+  07:45  Oats with skyr and berries · 380 kcal
+  12:30  Lentil curry with rice · 640 kcal
+  16:10  Protein bar · 205 kcal
+  ─────────────────────────────────────
+  Log                                 ▸
+  Open ScriptPlate
+  ```
+
+- 📬 **Weekly review.** A notification with your balance, the days with enough protein and unusual days. Claude writes the text, the script does the math.
+- 🛠️ **Tools for the Claude app.** Ask “How much protein did I eat this week?” or “Log a cappuccino” in the Claude app. It can read your meals and averages and add meals while ScriptPlate is open. Every new meal needs your confirmation.
+
+**Set it up:**
+
+1. [Install ScriptX](https://github.com/DarthQuintus/ScriptX#install) (0.8.0 or newer). **ScriptPlate** shows up by itself if your scripts are in iCloud Drive.
+2. For AI, set up Claude under **Settings › AI**. This needs a Claude subscription and Claude Code, but no API key. For the Claude app, also choose **Tools for AI apps (MCP)** there.
+3. Right-click the ScriptPlate tile › **Run Automatically…**: turn on **Show in Menu Bar**, or add a daily schedule only on Sundays for the weekly review.
+4. Widget: right-click the desktop › **Edit Widgets …** › **ScriptX**, then choose `ScriptPlate` and the large size.
+5. Optional: drag [docs/icon.png](docs/icon.png) onto the icon of the script to give it its own icon.
+
+ScriptX has to be running for the widget, menu bar and schedule. Without Claude, typed values, barcode numbers and favorites still work.
+
+| | iPhone and iPad (Scriptable) | Mac (ScriptX) |
+|---|---|---|
+| Log meals | with the shortcut | directly in the app |
+| AI | Apple Intelligence | Claude |
+| Barcode | camera | type in the number |
+| Apple Health | reads and writes | not available: your iPhone or iPad copies the meals with its next sync |
+| Widget | home and lock screen | desktop, the large one with buttons |
+| Menu bar, weekly review, tools for the Claude app | – | ✓ |
+
+## Good to know
+
+- **Changing meals:** Scriptable cannot change what is already in Apple Health. If you correct or delete such a meal, the app reminds you to do the same in the Health app.
+- **Estimates are estimates.** AI and watch can be noticeably off. Your weight trend over several weeks is the most reliable check.
+- **Widget updates:** iOS decides when a widget is redrawn. Tap it to load the latest data.
+- **No medical advice:** ScriptPlate is not a medical device. Talk to a doctor or registered dietitian before changing your diet, especially if you have health conditions.
+
+<details>
+<summary><b>Something doesn't work?</b></summary>
 
 | What you see | Solution |
 |---|---|
-| "No data yet – open the app ScriptPlate and log a meal." | Log a meal, or run the shortcut and choose **Sync with Apple Health** (step 3). |
+| "No data yet – open the app ScriptPlate and log a meal." | Log a meal, or run the shortcut and choose **Sync with Apple Health**. |
 | "ScriptPlate did not answer" | Check that script and shortcut are named exactly `ScriptPlate`. |
-| No "left" line in the widget | Open the app and check your goals. If the app reports a problem with `settings.json`, delete this file in iCloud Drive › Scriptable › ScriptPlate and set the goals again. |
-| On a Mac: "Claude is not ready" | Open ScriptX › **Settings › AI**, it shows what is missing. |
-| "This action is trying to share … Health items, which is not allowed." | Turn on **Allow Sharing Large Amounts of Data** (step 3). |
+| "This action is trying to share … Health items, which is not allowed." | Turn on **Allow Sharing Large Amounts of Data** (step 4). |
+| No "left" line in the widget | Open the app and check your goals. If it reports a problem with `settings.json`, delete this file in iCloud Drive › Scriptable › ScriptPlate and set the goals again. |
 | "No weight – …" | Add your weight in Apple Health or log it in the app under **History**. |
 | Intake or macros show 0 or "–" | Apple Health has no food data for the last 7 days. If you use a food app, check that it may write to Health. |
-| "Updated" time is orange | The data is older than 26 hours. Log a meal or choose **Sync with Apple Health** in the shortcut. |
-| Today's values show 0 after midnight | Normal – a new day has started. |
-| The widget does not refresh, or a meal from another device is missing | iOS decides when widgets are redrawn, and iCloud needs a moment to copy the log. Tap the widget to load the latest data. |
-| The app shows "waiting" next to a meal, or entries are not in Apple Health | They have not been copied yet. Tap **Copy now** on the iPhone or iPad. A Mac has no Apple Health, so its entries wait for the next sync on one of them. |
-| "Your expenditure" shows no value | It needs at least 8 weights over 3 weeks in Apple Health, and meals on most days. |
-| Something else | [Open an issue](../../issues) and describe what you see (a screenshot helps). |
+| "Updated" time is orange | The data is old. Log a meal or tap **Sync now** in the app. |
+| A meal from another device is missing | iCloud needs a moment to copy the log. |
+| A meal keeps its orange dot | Tap **Sync now** on the iPhone or iPad. |
+| "Your expenditure" shows no value | It needs at least 8 weights over 3 weeks, and meals on most days. |
+| A meal for an earlier day lands on today | Your shortcut is older than the script. Delete it and add it again (step 3). |
+| On the Mac: "Claude is not ready" | ScriptX › **Settings › AI** shows what is missing. |
+
+Something else? [Open an issue](../../issues) and describe what you see.
+</details>
+
+## For developers
+
+How script and shortcut work together, the exact calculation, the macro rating with its sources, and how to build both from source: [docs/TECHNICAL.md](docs/TECHNICAL.md).
+How a script uses AI, the menu bar or widget buttons in ScriptX is explained in the [guide for script authors](https://github.com/DarthQuintus/ScriptX/blob/main/docs/scripting.md).
+
+## License and privacy
+
+ScriptPlate is licensed under the [MIT License](LICENSE), © 2026 Anton Angierski. It has no server and no tracking. Meals and daily values are in small files in your iCloud Drive. Only this leaves them:
+
+- **Apple Intelligence** (iPhone and iPad): descriptions, photos and questions are processed on Apple's Private Cloud Compute.
+- **Claude** (Mac, only if you set it up): descriptions, photos and the numbers it needs go to Anthropic, and so does what the Claude app reads with the tools.
+- **Barcodes:** the number goes to [Open Food Facts](https://world.openfoodfacts.org), a free food database (data under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
 
 ---
 
-## Privacy
-
-There are no servers and no tracking in this project. The numbers and your meal log are stored in small files in your iCloud Drive.
-The AI meal estimate runs through Apple Intelligence – on the device or on Apple's Private Cloud Compute.
-On a Mac, estimates and the weekly review use Claude: your descriptions, photos and the numbers they need go to Anthropic. If you let the Claude app use the tools of ScriptPlate, what they return goes there as well.
-If you scan a barcode, its number is sent to [Open Food Facts](https://world.openfoodfacts.org), a free and open food database (data under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
-
-## Important note
-
-The widget shows estimates. Calorie burn measured by the Apple Watch and AI estimates of meals can be noticeably off – the most reliable check is your weight trend over several weeks.
-This project is **not medical or nutritional advice** and not a medical device. Talk to a doctor or registered dietitian before changing your diet, especially if you have health conditions.
-
-This is an independent project, not affiliated with or endorsed by Apple or the developer of Scriptable. Apple Health, Shortcuts, iCloud and Apple Intelligence are trademarks of Apple Inc.
-
----
-
-**For developers:** how the shortcuts and the script work together, the exact calculation, the macro rating with sources and how to build the shortcuts from source: [**docs/TECHNICAL.md**](docs/TECHNICAL.md)
-
-**License:** [MIT](LICENSE) © 2026 Anton Angierski
+<sub>ScriptPlate is an independent project and not affiliated with Apple, Anthropic or the developer of Scriptable. Apple Health, Apple Intelligence, Apple Watch, iCloud and Shortcuts are trademarks of Apple Inc.</sub>

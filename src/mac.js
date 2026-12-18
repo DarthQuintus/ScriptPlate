@@ -51,7 +51,8 @@ function findJSON(text) {
 
 // createAI is only needed for tests
 function createMac({ store, language = "en", createAI = () => new AI("claude") }) {
-  const T = TEXTS[language];
+  let T = TEXTS[language];
+  const setLanguage = (next) => { T = TEXTS[next]; };
   const num = (n) => Math.round(n).toLocaleString(T.locale);
   const known = (error) => Object.assign(new Error(error), { shown: true });  // a text for the user
 
@@ -61,7 +62,7 @@ function createMac({ store, language = "en", createAI = () => new AI("claude") }
   }
 
   // ---------- Estimate ----------
-  const RULES = `You estimate the nutrition of a meal from a description, photos or both. Return ONLY a JSON object with the keys ` +
+  const rules = () => `You estimate the nutrition of a meal from a description, photos or both. Return ONLY a JSON object with the keys ` +
     `"name", "calories", "calories_min", "calories_max", "protein", "fat", "carbs" and "parts".\n` +
     `"name" is a short name of the meal (at most 5 words). "parts" is a list of texts, one per ingredient with its estimated amount. ` +
     `Write both in the language of the description, or in ${T.language} if there is none.\n` +
@@ -92,7 +93,7 @@ function createMac({ store, language = "en", createAI = () => new AI("claude") }
     }
     cancel();
     chat = createAI();
-    chat.instructions = RULES;
+    chat.instructions = rules();
     const prompt = text.trim() ? `Description: ${text.trim()}` : "Estimate the meal in the photo.";
     return readMeal(await chat.ask(prompt, photos.map((x) => Data.fromBase64String(x))));
   }
@@ -242,7 +243,7 @@ function createMac({ store, language = "en", createAI = () => new AI("claude") }
     await notification.schedule();
   }
 
-  return { errorText, estimate, correct, cancel, ask, menuBar, tools, openTools, review, notifyReview };
+  return { setLanguage, errorText, estimate, correct, cancel, ask, menuBar, tools, openTools, review, notifyReview };
 }
 
 module.exports = { createMac, findJSON };

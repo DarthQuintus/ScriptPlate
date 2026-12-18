@@ -18,8 +18,6 @@
 // MIT License – Copyright (c) 2026 Anton Angierski
 
 // ---------- Settings ----------
-const LANGUAGE = null;            // "en", "de" or null for the language of the device
-
 // Rating of protein and fat in g per kg body weight (goal: lose fat, build
 // muscle). Format: [upper limit (exclusive), color], ascending.
 //
@@ -48,7 +46,7 @@ const SCALE_COLORS = {
   red: "#ff453a", orange: "#ff9f0a", yellow: "#ffd60a", lightGreen: "#a8dc3c", darkGreen: "#30c45a",
 };
 
-const language = LANGUAGE === "de" || (!LANGUAGE && String(Device.language()).startsWith("de")) ? "de" : "en";
+let language = "en";              // set at the start below, and by the app when you change it
 const ON_MAC = typeof ScriptX !== "undefined";  // the app ScriptX runs Scriptable scripts on a Mac
 
 // ---------- Store ----------
@@ -72,6 +70,7 @@ async function showWidget() {
 
 // ---------- App ----------
 async function showApp() {
+/* src/icon.js */
 /* src/app.js */
 }
 
@@ -90,6 +89,7 @@ function findRequest() {
   return null;
 }
 const request = findRequest();
+language = await createStore().language();
 if (config.runsInWidget) await showWidget();
 else if (ON_MAC && config.runsInMenuBar) ScriptX.setMenuBar(await createMac({ store: createStore(), language }).menuBar(args.menuBarAction));
 else if (ON_MAC && config.runsOnSchedule) await createMac({ store: createStore(), language }).notifyReview();

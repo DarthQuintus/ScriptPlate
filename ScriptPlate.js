@@ -20,8 +20,6 @@
 // MIT License – Copyright (c) 2026 Anton Angierski
 
 // ---------- Settings ----------
-const LANGUAGE = null;            // "en", "de" or null for the language of the device
-
 // Rating of protein and fat in g per kg body weight (goal: lose fat, build
 // muscle). Format: [upper limit (exclusive), color], ascending.
 //
@@ -50,7 +48,7 @@ const SCALE_COLORS = {
   red: "#ff453a", orange: "#ff9f0a", yellow: "#ffd60a", lightGreen: "#a8dc3c", darkGreen: "#30c45a",
 };
 
-const language = LANGUAGE === "de" || (!LANGUAGE && String(Device.language()).startsWith("de")) ? "de" : "en";
+let language = "en";              // set at the start below, and by the app when you change it
 const ON_MAC = typeof ScriptX !== "undefined";  // the app ScriptX runs Scriptable scripts on a Mac
 
 // ---------- Store ----------
@@ -65,7 +63,7 @@ const { createStore } = (() => {
 //   health.json      daily values from Apple Health (written by the sync)
 //   sync.iPhone.json {"ids": [...]}: meals and weights this device has copied to Apple Health
 //   favorites.json   [{id, name, kcal, p, f, c, parts}]
-//   settings.json    goals, see DEFAULT_SETTINGS
+//   settings.json    goals and language, see DEFAULT_SETTINGS
 //
 // The log is append-only: a change is a new line with the same id and a higher
 // version "v", a deletion is a line with "deleted": true. Every device writes
@@ -94,6 +92,7 @@ const DEFAULT_SETTINGS = {
   proteinPerKg: 2.0,              // g per kg body weight
   fatPerKg: 0.8,                  // g per kg body weight
   targetWeight: null,             // kg
+  language: null,                 // "en", "de" or null for the language of the device
 };
 
 // ---------- Dates ----------
@@ -237,6 +236,7 @@ function createStore(options = {}) {
   const root = fm.joinPath(documents, FOLDER);
   const at = (...names) => names.reduce((path, name) => fm.joinPath(path, name), root);
   const today = () => dayOf(clock());
+  const deviceLanguage = () => options.language || String(Device.language()).slice(0, 2);
   const fetchJSON = options.fetchJSON || ((url) => {
     const request = new Request(url);
     request.headers = { "User-Agent": "ScriptPlate/2.0" };
@@ -357,6 +357,14 @@ function createStore(options = {}) {
     const old = await find(id);
     await append(old.t.slice(0, 10), { id, v: (old.v || 1) + 1, deleted: true, changed: isoLocal(clock()), dev: device });
     return old;
+  }
+  // Undoes remove(), "meal" is what it returned
+  async function restore(meal) {
+    const day = meal.t.slice(0, 10), latest = (await load(day, day)).get(meal.id);
+    if (latest && !latest.deleted) return latest;
+    const restored = { ...meal, v: (latest?.v || meal.v || 1) + 1, changed: isoLocal(clock()), dev: device };
+    await append(day, restored);
+    return restored;
   }
 
   // ----- Weights -----
@@ -559,6 +567,12 @@ function createStore(options = {}) {
     writeJSON("settings.json", all);
     return all;
   }
+  // "en" or "de", for all texts. Works without the settings as well.
+  async function language() {
+    const chosen = (await settings().catch(() => ({}))).language;
+    if (chosen === "en" || chosen === "de") return chosen;
+    return deviceLanguage() === "de" ? "de" : "en";
+  }
   async function favorites() {
     return (await readJSON("favorites.json")) || [];
   }
@@ -616,7 +630,7 @@ function createStore(options = {}) {
   // Everything the app shows
   async function overview() {
     const from = shiftDay(today(), -APP_DAYS);
-    const [w, { targetDeficit, proteinPerKg, targetWeight }, done, eaten, known, health, waiting] = [
+    const [w, { targetDeficit, proteinPerKg, targetWeight, language }, done, eaten, known, health, waiting] = [
       await week(), await settings(), await syncedIds(), await meals(from, "9999-12-31"), await repeatable(), await healthDays(),
       [...(await pending()), ...(await pendingWeights())],
     ];
@@ -625,7 +639,7 @@ function createStore(options = {}) {
     const left = await budget({ expenditure: w?.expenditure, weight, kcal: now.kcal, p: now.p });
     return {
       device, today: today(), from, week: w, weight, latestWeight: health.weight, waiting: waiting.length, targetDeficit, budget: left,
-      settings: { targetDeficit, proteinPerKg, targetWeight },
+      settings: { targetDeficit, proteinPerKg, targetWeight, language },
       meals: eaten.map((m) => ({ ...m, inHealth: m.health || done.has(m.id) })),
       days: health.days.filter((d) => d.d >= from && d.d <= today()),
       own: await ownExpenditure(), known, ideas: suggest(known, left),
@@ -646,8 +660,8 @@ function createStore(options = {}) {
   async function product(barcode) {
     const code = String(barcode ?? "").trim();
     if (!/^\d{8,14}$/.test(code)) return null;
-    const language = options.language || String(Device.language()).slice(0, 2);
-    const fields = `product_name,product_name_${language},brands,serving_quantity,nutriments`;
+    const local = (await settings().catch(() => ({}))).language || deviceLanguage();
+    const fields = `product_name,product_name_${local},brands,serving_quantity,nutriments`;
     const item = (await fetchJSON(`${FOOD_URL}${code}.json?fields=${fields}`))?.product;
     const n = item?.nutriments || {};
     const value = (x) => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -655,7 +669,7 @@ function createStore(options = {}) {
     const kcal = value(n["energy-kcal_100g"]) ?? (kj == null ? null : kj / 4.184);
     if (kcal == null) return null;
     const brand = String(item.brands || "").split(",")[0].trim();
-    const title = String(item[`product_name_${language}`] || item.product_name || "").trim();
+    const title = String(item[`product_name_${local}`] || item.product_name || "").trim();
     const name = title && brand && !title.toLowerCase().includes(brand.toLowerCase()) ? `${title} (${brand})` : title || brand || code;
     const grams = value(item.serving_quantity);
     return {
@@ -709,7 +723,13 @@ function createStore(options = {}) {
       const r = typeof request === "string" ? JSON.parse(request) : request || {};
       const reply = { ok: true };
       switch (r.op) {
-        case "add": reply.meal = await add(r.meal, { health: isTrue(r.health) }); break;
+        case "add": {
+          // "day" is the input of the shortcut: "ScriptPlate day 2026-12-17" logs at
+          // noon of that day. The shortcut leaves Apple Health to the sync then.
+          const day = /^ScriptPlate day (\d{4}-\d\d-\d\d)$/.exec(String(r.day ?? "").trim())?.[1];
+          reply.meal = await add(day ? { ...r.meal, t: `${day}T12:00:00` } : r.meal, { health: isTrue(r.health) });
+          break;
+        }
         case "barcode": {
           reply.product = await product(r.code);
           reply.found = reply.product ? "yes" : "no";
@@ -761,8 +781,8 @@ function createStore(options = {}) {
   }
 
   return {
-    device, root, today, clean: cleanFields, setup, add, logFavorite, update, remove, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
-    review, ownExpenditure, overview, settings, saveSettings, favorites, saveFavorite, removeFavorite, repeatable, suggest, choices, product, exportCSV, handle,
+    device, root, today, clean: cleanFields, setup, add, logFavorite, update, remove, restore, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
+    review, ownExpenditure, overview, settings, saveSettings, language, favorites, saveFavorite, removeFavorite, repeatable, suggest, choices, product, exportCSV, handle,
   };
 }
 // Shortcuts passes booleans as true, 1 or text, depending on how they were set
@@ -830,7 +850,8 @@ function findJSON(text) {
 
 // createAI is only needed for tests
 function createMac({ store, language = "en", createAI = () => new AI("claude") }) {
-  const T = TEXTS[language];
+  let T = TEXTS[language];
+  const setLanguage = (next) => { T = TEXTS[next]; };
   const num = (n) => Math.round(n).toLocaleString(T.locale);
   const known = (error) => Object.assign(new Error(error), { shown: true });  // a text for the user
 
@@ -840,7 +861,7 @@ function createMac({ store, language = "en", createAI = () => new AI("claude") }
   }
 
   // ---------- Estimate ----------
-  const RULES = `You estimate the nutrition of a meal from a description, photos or both. Return ONLY a JSON object with the keys ` +
+  const rules = () => `You estimate the nutrition of a meal from a description, photos or both. Return ONLY a JSON object with the keys ` +
     `"name", "calories", "calories_min", "calories_max", "protein", "fat", "carbs" and "parts".\n` +
     `"name" is a short name of the meal (at most 5 words). "parts" is a list of texts, one per ingredient with its estimated amount. ` +
     `Write both in the language of the description, or in ${T.language} if there is none.\n` +
@@ -871,7 +892,7 @@ function createMac({ store, language = "en", createAI = () => new AI("claude") }
     }
     cancel();
     chat = createAI();
-    chat.instructions = RULES;
+    chat.instructions = rules();
     const prompt = text.trim() ? `Description: ${text.trim()}` : "Estimate the meal in the photo.";
     return readMeal(await chat.ask(prompt, photos.map((x) => Data.fromBase64String(x))));
   }
@@ -1021,7 +1042,7 @@ function createMac({ store, language = "en", createAI = () => new AI("claude") }
     await notification.schedule();
   }
 
-  return { errorText, estimate, correct, cancel, ask, menuBar, tools, openTools, review, notifyReview };
+  return { setLanguage, errorText, estimate, correct, cancel, ask, menuBar, tools, openTools, review, notifyReview };
 }
 
 module.exports = { createMac, findJSON };
@@ -1460,6 +1481,9 @@ Script.setWidget(w);
 
 // ---------- App ----------
 async function showApp() {
+// docs/icon.png with 90 px, for the title bar of the app:
+//   sips -Z 90 docs/icon.png --out icon90.png, then Base64
+const ICON = "data:image/png;base64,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";
 // App: Today, History and Favorites.
 // build.py puts it into ScriptPlate.js as the function showApp().
 //
@@ -1471,35 +1495,34 @@ async function showApp() {
 const TEXTS = {
   en: {
     locale: "en-US", today: "Today", yesterday: "Yesterday", history: "History", favorites: "Favorites",
-    title: "Kcal · 7-day avg", updated: "Updated", deficit: "deficit / day", surplus: "surplus / day",
-    expenditure: "Expenditure", intake: "Intake", eaten: "eaten", of: "of", left: "left", over: "over",
-    proteinLeft: "protein left", proteinDone: "protein goal reached", carbs: "C",
-    noSync: "No Health data yet. Log a meal on your iPhone or iPad, or choose “Sync with Apple Health” in the shortcut.",
+    title: "Kcal · 7-day average", updated: "Updated", deficit: "deficit / day", surplus: "surplus / day",
+    expenditure: "Expenditure", intake: "Intake", of: "of", leftToday: "Left for today", overToday: "Over for today", eatenToday: "Eaten today",
+    eatenOf: (kcal, goal) => `${kcal} of ${goal} kcal eaten`, proteinLeft: (g) => `${g} g left`, proteinDone: "goal reached", carbs: "C",
+    noSync: "No data from Apple Health yet.",
     noWeight: "No weight in Apple Health, so there is no protein goal.",
-    oldSync: "The balance is not from today. It updates with the first meal you log on the iPhone or iPad.",
-    addMeal: "Meal", noMeals: "No meals yet", noMealsHint: "Tap “+ Meal” to log one.", meal: "Meal",
-    inHealth: "Health", waiting: "waiting", previousDay: "Previous day", nextDay: "Next day",
+    oldSync: (date) => `The 7-day balance is from ${date}.`,
+    addMeal: "Meal", addMealFor: (day) => `Meal for ${day}`, manual: "Manual", manualLong: "Enter values yourself", noMeals: "No meals yet", noMealsHint: "Tap “+ Meal” to log one.", meal: "Meal",
+    inHealth: "in Apple Health", waiting: "waiting to be copied", estimated: "estimated", previousDay: "Previous day", nextDay: "Next day",
     waitingInfo: (n) => `${n} ${n === 1 ? "entry is" : "entries are"} not in Apple Health yet.`,
-    waitingPhone: "The iPhone or iPad copies them with the next sync.", sync: "Copy now",
+    waitingPhone: "The iPhone or iPad does this with the next sync.", sync: "Sync now",
     ideas: "What should I eat?", ideasFit: (kcal, p) => `Fits into ${kcal} kcal${p ? `, ${p} g protein missing` : ""}`,
-    ideasNone: "None of your favorites or recent meals fits.", ideasOver: "You have reached your calories for today.",
-    ideasUnknown: "What is left for today is not known yet, because there is no Health data.",
+    ideasNone: "None of your favorites or recent meals fits.",
     askAI: (ai) => `Ask ${ai}`, asking: "Asking …",
-    edit: "Edit meal", name: "Name", time: "Time", parts: "Ingredients, one per line", portion: "Portion",
-    save: "Save", cancel: "Cancel", close: "Close", remove: "Delete", removeSure: "Delete this meal?",
-    star: "Save as favorite", starred: "Saved as favorite", range: "Estimated range", source: "Source",
+    edit: "Edit", name: "Name", time: "Time", parts: "Ingredients, one per line", portion: "Portion",
+    save: "Save", cancel: "Cancel", close: "Close", remove: "Delete", undo: "Undo", restored: "Restored",
+    star: "Save as favorite", starred: "Saved as favorite", unstarred: "Removed from favorites", range: "Estimated range", source: "Source",
     sources: { "ai": "AI estimate", "barcode": "Barcode", "favorite": "Favorite", "again": "Logged again" },
-    healthTitle: "Apple Health still has the old values",
+    healthTitle: "Apple Health still has the old values", healthDeleted: "Deleted here, but still in Apple Health",
     healthText: "Scriptable cannot change them. Open Health, search for Nutrition, and delete or correct energy, protein, fat and carbohydrates of this meal there. The 7-day balance uses the values from Health.",
     openHealth: "Open Health", later: "Later",
     log: "Log", logAgain: "Log again", recent: "Last 7 days", noFavorites: "No favorites yet",
-    noFavoritesHint: "Open a meal and tap “Save as favorite”.", removeFavorite: "Remove from favorites",
+    noFavoritesHint: "Open a meal and tap the star.", removeFavorite: "Remove from favorites",
     logged: "Logged", saved: "Saved", removed: "Deleted",
-    days30: "Last 30 days", balance: "Balance per day", tapDay: "Tap a bar for the day", goal: "Goal",
+    days30: "Last 30 days", balance: "Balance per day", tapDay: "Drag across the bars to see a day", goal: "Goal",
     avgDeficit: "average deficit", avgSurplus: "average surplus", dayDeficit: "deficit", daySurplus: "surplus", noLog: "nothing logged",
     logWeight: "Log weight", weightHint: "Weight in kg, for example 81.6", weightBad: "Please enter a weight between 20 and 400 kg.",
     weight: "Weight", perWeek: "kg / week", fewWeights: "Weigh yourself more often to see a trend. Apple Health has fewer than two weights in the last 30 days.",
-    protein: "Protein", proteinAvg: (n) => `average of ${n} logged days`,
+    protein: "Protein", fat: "Fat", carbsLong: "Carbs", proteinAvg: (n) => `average of ${n} logged days`,
     own: "Your expenditure", ownFromWeight: "from your weight trend", ownWatch: "Apple Watch",
     ownHigh: (p) => `The watch estimates about ${p} % too much.`, ownLow: (p) => `The watch estimates about ${p} % too little.`,
     ownSame: "The watch matches your weight trend.",
@@ -1514,7 +1537,9 @@ const TEXTS = {
     estimate: "Estimate with Claude", estimating: "Claude is estimating …", byHand: "Enter values yourself", foodMissing: "Describe the meal or add a photo.",
     check: "Is this right?", fix: "Correction", fixHint: "The hummus was more like 100 g", fixDo: "Estimate again", amount: "Amount in g",
     kcalBad: "Please enter the calories.",
-    settings: "Goals", planDeficit: "Deficit", planSurplus: "Surplus", perDay: "kcal per day (0 = keep your weight)",
+    settings: "Settings", goals: "Goals", language: "Language", automatic: "Automatic",
+    languageHint: "Automatic uses the language of your device. The choice applies to app and widget on all your devices.",
+    languageShortcut: "The shortcut always uses the language of the device.", planDeficit: "Deficit", planSurplus: "Surplus", perDay: "kcal per day (0 = keep your weight)",
     proteinGoal: "Protein goal in g per kg body weight", targetWeight: "Target weight in kg (optional)",
     targetHint: "With a target weight, the protein goal and the ratings use it instead of your current weight.",
     current: (kg) => `Currently ${kg} kg`, result: "Per day", noResult: "Shown as soon as there is Health data.",
@@ -1522,36 +1547,35 @@ const TEXTS = {
   },
   de: {
     locale: "de-DE", today: "Heute", yesterday: "Gestern", history: "Verlauf", favorites: "Favoriten",
-    title: "Kcal · Ø 7 Tage", updated: "Stand", deficit: "Defizit / Tag", surplus: "Überschuss / Tag",
-    expenditure: "Verbrauch", intake: "Aufnahme", eaten: "gegessen", of: "von", left: "übrig", over: "zu viel",
-    proteinLeft: "Protein fehlen", proteinDone: "Proteinziel erreicht", carbs: "KH",
-    noSync: "Noch keine Health-Daten. Trage am iPhone oder iPad eine Mahlzeit ein oder wähle im Kurzbefehl „Sync with Apple Health“.",
+    title: "Kcal · Ø letzte 7 Tage", updated: "Stand", deficit: "Defizit / Tag", surplus: "Überschuss / Tag",
+    expenditure: "Energiebedarf", intake: "Aufnahme", of: "von", leftToday: "Heute noch übrig", overToday: "Heute zu viel", eatenToday: "Heute gegessen",
+    eatenOf: (kcal, goal) => `${kcal} von ${goal} kcal gegessen`, proteinLeft: (g) => `${g} g fehlen`, proteinDone: "Ziel erreicht", carbs: "KH",
+    noSync: "Noch keine Daten aus Apple Health.",
     noWeight: "In Apple Health steht kein Gewicht, deshalb gibt es kein Proteinziel.",
-    oldSync: "Die Bilanz ist nicht von heute. Sie wird mit der ersten Mahlzeit am iPhone oder iPad aktualisiert.",
-    addMeal: "Mahlzeit", noMeals: "Noch keine Mahlzeiten", noMealsHint: "Tippe auf „+ Mahlzeit“, um eine einzutragen.", meal: "Mahlzeit",
-    inHealth: "Health", waiting: "wartet", previousDay: "Vorheriger Tag", nextDay: "Nächster Tag",
+    oldSync: (date) => `Die 7-Tage-Bilanz ist vom ${date}.`,
+    addMeal: "Mahlzeit", addMealFor: (day) => `Mahlzeit für ${day}`, manual: "Manuell", manualLong: "Werte selbst eingeben", noMeals: "Noch keine Mahlzeiten", noMealsHint: "Tippe auf „+ Mahlzeit“, um eine einzutragen.", meal: "Mahlzeit",
+    inHealth: "in Apple Health", waiting: "wartet auf die Übertragung", estimated: "geschätzt", previousDay: "Vorheriger Tag", nextDay: "Nächster Tag",
     waitingInfo: (n) => (n === 1 ? "1 Eintrag steht noch nicht in Apple Health." : `${n} Einträge stehen noch nicht in Apple Health.`),
-    waitingPhone: "Das iPhone oder iPad überträgt sie beim nächsten Abgleich.", sync: "Jetzt übertragen",
+    waitingPhone: "Das erledigt das iPhone oder iPad beim nächsten Abgleich.", sync: "Jetzt abgleichen",
     ideas: "Was soll ich noch essen?", ideasFit: (kcal, p) => `Passt in ${kcal} kcal${p ? `, ${p} g Protein fehlen` : ""}`,
-    ideasNone: "Keiner deiner Favoriten und keine der letzten Mahlzeiten passt.", ideasOver: "Du hast deine Kalorien für heute erreicht.",
-    ideasUnknown: "Ohne Health-Daten ist noch nicht bekannt, was heute übrig ist.",
+    ideasNone: "Keiner deiner Favoriten und keine der letzten Mahlzeiten passt.",
     askAI: (ai) => `${ai} fragen`, asking: "Frage läuft …",
-    edit: "Mahlzeit bearbeiten", name: "Name", time: "Zeit", parts: "Bestandteile, einer pro Zeile", portion: "Portion",
-    save: "Speichern", cancel: "Abbrechen", close: "Schließen", remove: "Löschen", removeSure: "Diese Mahlzeit löschen?",
-    star: "Als Favorit merken", starred: "Als Favorit gemerkt", range: "Geschätzte Spanne", source: "Quelle",
+    edit: "Bearbeiten", name: "Name", time: "Zeit", parts: "Bestandteile, einer pro Zeile", portion: "Portion",
+    save: "Speichern", cancel: "Abbrechen", close: "Schließen", remove: "Löschen", undo: "Rückgängig", restored: "Wiederhergestellt",
+    star: "Als Favorit merken", starred: "Als Favorit gemerkt", unstarred: "Aus Favoriten entfernt", range: "Geschätzte Spanne", source: "Quelle",
     sources: { "ai": "KI-Schätzung", "barcode": "Barcode", "favorite": "Favorit", "again": "Nochmal eingetragen" },
-    healthTitle: "In Apple Health stehen noch die alten Werte",
+    healthTitle: "In Apple Health stehen noch die alten Werte", healthDeleted: "Hier gelöscht, aber noch in Apple Health",
     healthText: "Scriptable kann sie nicht ändern. Öffne Health, suche nach Ernährung und lösche oder korrigiere dort Energie, Protein, Fett und Kohlenhydrate dieser Mahlzeit. Die 7-Tage-Bilanz rechnet mit den Werten aus Health.",
     openHealth: "Health öffnen", later: "Später",
     log: "Eintragen", logAgain: "Nochmal eintragen", recent: "Letzte 7 Tage", noFavorites: "Noch keine Favoriten",
-    noFavoritesHint: "Öffne eine Mahlzeit und tippe auf „Als Favorit merken“.", removeFavorite: "Aus Favoriten entfernen",
+    noFavoritesHint: "Öffne eine Mahlzeit und tippe auf den Stern.", removeFavorite: "Aus Favoriten entfernen",
     logged: "Eingetragen", saved: "Gespeichert", removed: "Gelöscht",
-    days30: "Letzte 30 Tage", balance: "Bilanz pro Tag", tapDay: "Balken antippen für den Tag", goal: "Ziel",
+    days30: "Letzte 30 Tage", balance: "Bilanz pro Tag", tapDay: "Über die Balken ziehen, um einen Tag zu sehen", goal: "Ziel",
     avgDeficit: "Defizit im Schnitt", avgSurplus: "Überschuss im Schnitt", dayDeficit: "Defizit", daySurplus: "Überschuss", noLog: "nichts eingetragen",
     logWeight: "Gewicht eintragen", weightHint: "Gewicht in kg, zum Beispiel 81,6", weightBad: "Bitte gib ein Gewicht zwischen 20 und 400 kg ein.",
     weight: "Gewicht", perWeek: "kg / Woche", fewWeights: "Wiege dich öfter, um einen Trend zu sehen. In Apple Health stehen für die letzten 30 Tage weniger als zwei Werte.",
-    protein: "Protein", proteinAvg: (n) => `Schnitt aus ${n} eingetragenen Tagen`,
-    own: "Dein Verbrauch", ownFromWeight: "aus deinem Gewichtstrend", ownWatch: "Apple Watch",
+    protein: "Protein", fat: "Fett", carbsLong: "Kohlenhydrate", proteinAvg: (n) => `Schnitt aus ${n} eingetragenen Tagen`,
+    own: "Dein Energiebedarf", ownFromWeight: "aus deinem Gewichtstrend", ownWatch: "Apple Watch",
     ownHigh: (p) => `Die Watch schätzt etwa ${p} % zu hoch.`, ownLow: (p) => `Die Watch schätzt etwa ${p} % zu niedrig.`,
     ownSame: "Die Watch passt zu deinem Gewichtstrend.",
     ownUnsure: "Der Unterschied liegt im Rahmen der Rechenungenauigkeit.",
@@ -1565,111 +1589,146 @@ const TEXTS = {
     estimate: "Mit Claude schätzen", estimating: "Claude schätzt …", byHand: "Werte selbst eingeben", foodMissing: "Beschreibe die Mahlzeit oder füge ein Foto hinzu.",
     check: "Stimmt das so?", fix: "Korrektur", fixHint: "Der Hummus war eher 100 g", fixDo: "Neu schätzen", amount: "Menge in g",
     kcalBad: "Bitte gib die Kalorien ein.",
-    settings: "Ziele", planDeficit: "Defizit", planSurplus: "Überschuss", perDay: "kcal pro Tag (0 = Gewicht halten)",
+    settings: "Einstellungen", goals: "Ziele", language: "Sprache", automatic: "Automatisch",
+    languageHint: "Automatisch nimmt die Sprache deines Geräts. Die Auswahl gilt für App und Widget auf allen deinen Geräten.",
+    languageShortcut: "Der Kurzbefehl nutzt immer die Gerätesprache.", planDeficit: "Defizit", planSurplus: "Überschuss", perDay: "kcal pro Tag (0 = Gewicht halten)",
     proteinGoal: "Proteinziel in g pro kg Körpergewicht", targetWeight: "Zielgewicht in kg (optional)",
     targetHint: "Mit einem Zielgewicht rechnen Proteinziel und Bewertungen damit statt mit deinem aktuellen Gewicht.",
     current: (kg) => `Aktuell ${kg} kg`, result: "Pro Tag", noResult: "Erscheint, sobald es Health-Daten gibt.",
     planBad: "Bitte gib 0 bis 2000 kcal pro Tag ein.", proteinBad: "Bitte gib 0,5 bis 4 g Protein pro kg ein.",
   },
 };
-const T = TEXTS[language];
+let T = TEXTS[language];
 
 // ---------- Page ----------
 const CSS = `
 :root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--card2:#e5e5ea;--ink:#1c1c1e;--sub:#636368;--line:#d1d1d6;
---green:#1e9e46;--greenText:#16803a;--orange:#d97700;--orangeText:#a85a00;--red:#d70015;--onGreen:#fff;--fill:#16803a;
+--green:#1e9e46;--greenText:#16803a;--orange:#d97700;--orangeText:#a85a00;--red:#b8000f;--onGreen:#fff;--fill:#16803a;
 --round:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif}
 @media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--card2:#3a3a3c;--ink:#fff;--sub:#a1a1a6;--line:#38383a;
---green:#30d158;--greenText:#30d158;--orange:#ff9f0a;--orangeText:#ff9f0a;--red:#ff6961;--onGreen:#000;--fill:#30d158}}
+--green:#30d158;--greenText:#30d158;--orange:#ff9f0a;--orangeText:#ff9f0a;--red:#ff8f87;--onGreen:#000;--fill:#30d158}}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%;overflow-x:hidden}
+html{font-size:17px;height:100%;-webkit-text-size-adjust:100%}
+body{margin:0;height:100%;overflow:hidden;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:0.941rem/1.4 system-ui,-apple-system,sans-serif;--safe:var(--safeTop,env(safe-area-inset-top,0px))}
 button,input,textarea{font:inherit;color:inherit}
 button{border:0;background:none;padding:0;cursor:pointer;text-align:inherit;touch-action:manipulation}
 button:disabled{opacity:.45}
 :focus-visible{outline:2px solid var(--green);outline-offset:2px}
-main{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) max(16px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 96px) max(16px,env(safe-area-inset-left))}
-h2{font:700 18px/1.2 var(--round);margin:0}
+main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+#view,.top,.add{width:100%;max-width:640px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
+#nav{position:fixed;z-index:3;left:84px;right:84px;top:calc(var(--safe) - 46px);height:44px;display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none;font:700 17px/1 var(--round);white-space:nowrap}
+#nav img{width:30px;height:30px}
+h2{font:700 1.059rem/1.2 var(--round);margin:0}
 p{margin:0}
-.sub{color:var(--sub);font-size:13px}
+.sub{color:var(--sub);font-size:0.765rem}
 .card{background:var(--card);border-radius:22px;padding:16px;margin-bottom:12px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .num{font-family:var(--round);font-weight:700}
-.tabs{display:flex;background:var(--card);border-radius:14px;padding:3px;margin-bottom:12px}
-.top{display:flex;gap:8px;margin-bottom:12px}
-.top .tabs{flex:1;margin:0}
-.gear{width:46px;border-radius:14px;background:var(--card);color:var(--sub);flex:none;display:grid;place-items:center}
+.top{display:flex;gap:8px;flex:none;padding-top:calc(var(--safe) + 8px);padding-bottom:8px}
+.tabs{display:flex;flex:1;background:var(--card);border-radius:14px;padding:3px}
+.gear{width:50px;border-radius:14px;background:var(--card);color:var(--sub);flex:none;display:grid;place-items:center}
 .gear svg{width:22px;height:22px}
-.tabs button{flex:1;text-align:center;min-height:40px;border-radius:11px;color:var(--sub);font-size:15px}
+.tabs button{flex:1;text-align:center;min-height:44px;border-radius:11px;color:var(--sub);font-size:min(0.882rem,4.7vw)}
 .tabs [aria-selected=true]{background:var(--card2);color:var(--ink);font-weight:600}
 .hero{display:flex;gap:20px;align-items:flex-end;justify-content:space-between;margin:10px 0 14px}
-.hero .big{display:block;white-space:nowrap;font:800 48px/1 var(--round)}
-.hero .sub{white-space:nowrap}
-.facts{display:grid;grid-template-columns:auto auto;gap:2px 14px;font-size:14px;color:var(--sub)}
+.big-number{display:block;white-space:nowrap;font:800 2.824rem/1 var(--round)}
+.facts{display:grid;grid-template-columns:auto auto;gap:2px 14px;font-size:0.824rem;color:var(--sub)}
 .facts b{color:var(--ink);text-align:right;font-family:var(--round);font-variant-numeric:tabular-nums}
 .good{color:var(--greenText)}.bad{color:var(--orangeText)}
 .bar{height:10px;border-radius:9px;background:var(--card2);overflow:hidden;margin:6px 0}
 .bar i{display:block;height:100%;border-radius:9px;background:var(--green)}
 .bar i.over{background:var(--orange)}
+.part{margin-top:12px}
 .macros{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
-.macros b{font:700 19px/1.2 var(--round)}
+.macros b{display:block;font:700 1.118rem/1.2 var(--round)}
 .scale{position:relative;height:5px;width:72px;border-radius:5px;margin-top:8px}
 .scale i{position:absolute;top:-3px;width:4px;height:11px;margin-left:-2px;border-radius:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
 .wide{width:100%}
-.note{font-size:14px;color:var(--sub);background:var(--card);border-radius:16px;padding:12px 16px;margin-bottom:12px}
+.note{font-size:0.824rem;color:var(--sub);background:var(--card);border-radius:16px;padding:12px 16px;margin-bottom:12px}
 .day{margin:20px 0 10px}
-.day button{width:44px;height:44px;text-align:center;border-radius:50%;background:var(--card);font-size:20px;flex:none}
+.day button{background:var(--card)}
 .day div{text-align:center}
 .swipe{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:18px;margin-bottom:8px;scrollbar-width:none;overscroll-behavior-x:contain}
 .swipe::-webkit-scrollbar{display:none}
 .swipe>*{scroll-snap-align:start;flex:none}
-.swipe .del{width:96px;margin-left:8px;border-radius:18px;background:#d70015;color:#fff;text-align:center;font-weight:600;font-size:15px}
+.swipe .del{width:96px;margin-left:8px;border-radius:18px;background:#d70015;color:#fff;text-align:center;font-weight:600;font-size:0.882rem}
 .meal{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:3px 12px;align-items:center;background:var(--card);border-radius:18px;padding:12px 14px}
 .meal .n{font-weight:600;line-height:1.25;overflow-wrap:anywhere}
-.meal .k{text-align:right;font-size:18px}
-.meal .k small{font:400 12px system-ui;color:var(--sub);margin-left:4px}
-.meal .k .wideRange{color:var(--orangeText)}
-.meal .m{grid-column:2/4;display:flex;gap:12px;font-size:13px;color:var(--sub)}
-.meal .dot{margin-left:auto}
-.dot::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--orange);margin-right:5px}
-.dot.ok::before{background:var(--green)}
+.meal .k{text-align:right;font-size:1.059rem}
+.meal .m{grid-column:2/4;display:flex;flex-wrap:wrap;gap:0 12px;font-size:0.765rem;color:var(--sub)}
+.meal .r{margin-left:auto}
+.r.wideRange{color:var(--orangeText)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--orange);margin-left:8px}
+.dot.ok{background:var(--green)}
+.legend{display:flex;flex-wrap:wrap;gap:2px 16px;padding:4px 14px 8px;font-size:0.765rem;color:var(--sub)}
+.legend .dot{margin:0 6px 0 0}
 .fav{display:flex;gap:8px;margin-bottom:8px}
 .fav .meal{flex:1;grid-template-columns:minmax(0,1fr) auto}
 .fav .meal .m{grid-column:1/3}
-.plus{width:56px;border-radius:18px;background:var(--card);color:var(--greenText);font-size:28px;text-align:center;flex:none}
-.btn{display:block;width:100%;min-height:48px;border-radius:16px;text-align:center;font:600 16px var(--round);background:var(--card2);padding:10px 14px}
+.plus{width:56px;border-radius:18px;background:var(--card);color:var(--greenText);font-size:1.647rem;text-align:center;flex:none}
+.btn{display:block;width:100%;min-height:48px;border-radius:16px;text-align:center;font:600 0.941rem var(--round);background:var(--card2);padding:10px 14px}
 .btn.row{display:flex}
 .btn.main{background:var(--fill);color:var(--onGreen)}
 .btn.red{color:var(--red)}
 .btn+.btn,.btns{margin-top:10px}
-.small{width:auto;color:var(--ink);min-height:40px;font-size:15px;flex:none}
+.btn .sub{color:inherit}
+.small{width:auto;color:var(--ink);min-height:44px;font-size:0.882rem;flex:none}
 .empty{text-align:center;padding:28px 16px}
-.add{position:fixed;left:0;right:0;bottom:0;padding:24px 16px calc(env(safe-area-inset-bottom) + 14px);background:linear-gradient(transparent,var(--bg) 45%);pointer-events:none;z-index:2}
-.add button{max-width:608px;margin:0 auto;pointer-events:auto;min-height:54px;font-size:18px}
-h3{font:600 15px var(--round);color:var(--sub);margin:20px 4px 8px}
+footer{position:relative;flex:none;border-top:1px solid var(--line)}
+.add{display:flex;gap:8px;padding-top:10px;padding-bottom:calc(env(safe-area-inset-bottom) + 10px)}
+.add .btn{margin:0;min-height:54px;font-size:1.059rem}
+.add .manual{flex:none;width:auto;display:grid;justify-items:center;align-content:center;gap:2px;padding:4px 12px;background:var(--card);font-size:0.706rem}
+.manual svg{width:22px;height:22px;color:var(--greenText)}
+h3{font:600 0.882rem var(--round);color:var(--sub);margin:20px 4px 8px}
 dialog{border:0;padding:0;background:var(--card);color:var(--ink);width:100%;max-width:560px;max-height:90vh;margin:auto auto 0;border-radius:26px 26px 0 0;overflow-y:auto;overscroll-behavior:contain}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 @media(min-width:620px){dialog{margin:auto;border-radius:26px}}
 .sheet{padding:20px 18px calc(env(safe-area-inset-bottom) + 20px)}
-.sheet h2{font-size:21px;margin-bottom:14px;overflow-wrap:anywhere}
-label{display:block;font-size:13px;color:var(--sub);margin-bottom:12px}
-input,textarea{display:block;width:100%;margin-top:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;color:var(--ink);min-height:44px;-webkit-appearance:none;appearance:none}
+.sheet h2{font-size:1.235rem;margin-bottom:14px;overflow-wrap:anywhere}
+.head{position:sticky;top:0;z-index:1;background:var(--card);margin:-20px -18px 12px;padding:8px 18px;border-bottom:1px solid var(--line)}
+.head h2{font-size:1rem;margin:0;text-align:center}
+.head button{min-height:44px;color:var(--greenText);font-size:1rem}
+.head .do{font-weight:700;text-align:right}
+.named{display:flex;gap:8px;align-items:flex-end}
+.named label{flex:1}
+.star{width:48px;height:48px;flex:none;margin-bottom:12px;text-align:center;font-size:1.529rem;line-height:1;color:var(--sub)}
+.star[aria-pressed=true]{color:var(--orange)}
+label{display:block;font-size:0.765rem;color:var(--sub);margin-bottom:12px}
+input,textarea{display:block;width:100%;margin-top:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:max(16px,0.941rem);color:var(--ink);min-height:44px;-webkit-appearance:none;appearance:none}
 textarea{resize:vertical}
 .four{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .four input{padding:10px 6px;text-align:center;font-family:var(--round);font-weight:600}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin:4px 0 14px}
-.seg button{min-height:44px;border-radius:12px;background:var(--bg);border:1px solid var(--line);text-align:center;font:600 16px var(--round)}
+.seg button{min-height:44px;border-radius:12px;background:var(--bg);border:1px solid var(--line);text-align:center;font:600 0.941rem var(--round)}
 .seg [aria-pressed=true]{background:var(--fill);color:var(--onGreen);border-color:transparent}
 .photos{display:flex;gap:8px;flex-wrap:wrap}
-.photos button{width:76px;height:76px;border-radius:12px;background:center/cover var(--card2);color:#fff;text-align:right;padding:4px 8px;font-size:18px;line-height:1;align-self:flex-start;text-shadow:0 0 4px #000,0 0 2px #000}
+.photos button{width:76px;height:76px;border-radius:12px;background:center/cover var(--card2);color:#fff;text-align:right;padding:4px 8px;font-size:1.059rem;line-height:1;align-self:flex-start;text-shadow:0 0 4px #000,0 0 2px #000}
 .answer{white-space:pre-line;background:var(--bg);border-radius:14px;padding:12px 14px;margin-top:12px;overflow-wrap:anywhere}
-#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 92px);transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 16px;font-size:15px;max-width:calc(100vw - 32px);width:max-content;z-index:5}
+#toast{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);display:flex;align-items:center;gap:16px;background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 16px;font-size:0.882rem;max-width:calc(100vw - 32px);width:max-content;z-index:5}
 svg{display:block;width:100%;height:auto;overflow:visible}
 svg text{font:11px system-ui;fill:var(--sub)}
+#toast button{font-weight:700;text-decoration:underline;min-height:44px;margin:-10px 0}
+.chart{touch-action:pan-y;cursor:pointer;-webkit-user-select:none;user-select:none}
+.step{display:flex;gap:8px;flex:none}
+.step button,.day button{width:44px;height:44px;text-align:center;border-radius:50%;font-size:1.176rem;flex:none}
+.step button{background:var(--card2)}
 .read{min-height:48px;margin:8px 0}
-.read b{font:700 22px/1.2 var(--round)}
-.key{display:flex;gap:16px;margin-top:8px;font-size:13px;color:var(--sub)}
+.read b{font:700 1.294rem/1.2 var(--round)}
+.key{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:8px;font-size:0.765rem;color:var(--sub)}
 .key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.sheet h3{margin:4px 0 10px}
+/* Large text: one below the other instead of side by side */
+.big .hero{flex-direction:column;align-items:stretch}
+.big .macros{grid-template-columns:1fr}
+.big .row:not(.day){flex-wrap:wrap}
+.big .four{grid-template-columns:1fr 1fr}
+.big .languages{grid-auto-flow:row}
+.big .meal{grid-template-columns:minmax(0,1fr) auto}
+.big .meal>.sub,.big .meal .m{grid-column:1/-1}
+.big .head h2{order:-1;width:100%}
+.big .add .btn{font-size:20px}
+.big .add .manual{font-size:14px}
 `;
 
 // Runs inside the WebView, not in Scriptable. Only the four parameters are passed in.
@@ -1712,55 +1771,70 @@ function ui(START, T, SCALES, MAC) {
   }
 
   // ----- Today -----
-  function balanceCard() {
-    const w = S.week, b = S.budget, now = S.meals.filter((m) => m.t.slice(0, 10) === S.today);
-    const kcal = total(now, "kcal");
-    if (!w) return `<div class="card"><h2>${num(kcal)} kcal ${T.eaten}</h2><p class="sub" style="margin-top:8px">${T.noSync}</p></div>`;
-    const stamp = new Date(w.updated), old = w.updated.slice(0, 10) !== S.today;
+  const bar = (value, goal, over) => `<div class="bar"><i class="${over ? "over" : ""}" style="width:${goal > 0 ? Math.min(value / goal, 1) * 100 : 100}%"></i></div>`;
+  function todayCard() {
+    const b = S.budget, now = S.meals.filter((m) => m.t.slice(0, 10) === S.today);
+    const kcal = total(now, "kcal"), p = total(now, "p"), over = b.left < 0;
+    const energy = b.left == null ? `<h2>${T.eatenToday}</h2><b class="big-number">${num(kcal)} <small>kcal</small></b>`
+      : `<h2>${over ? T.overToday : T.leftToday}</h2><b class="big-number ${over ? "bad" : ""}">${num(Math.abs(b.left))} <small>kcal</small></b>
+        ${bar(kcal, b.goal, over)}<p class="sub">${T.eatenOf(num(kcal), num(b.goal))}</p>`;
+    const protein = b.proteinGoal == null ? (S.week ? `<p class="sub part">${T.noWeight}</p>` : "")
+      : `<div class="row part"><span>${T.protein} <b class="num">${num(p)}</b> <span class="sub">${T.of} ${num(b.proteinGoal)} g</span></span><span>${b.proteinLeft > 0 ? T.proteinLeft(num(b.proteinLeft)) : `✓ ${T.proteinDone}`}</span></div>${bar(p, b.proteinGoal)}`;
+    return `<div class="card">${energy}${protein}
+      ${b.left > 0 ? `<button class="btn" data-do="ideas" style="margin-top:14px">${T.ideas}</button>` : ""}</div>`;
+  }
+  // What has not been copied from or to Apple Health yet, with one button for both
+  function syncNote() {
+    const w = S.week, texts = [];
+    if (!w) texts.push(T.noSync);
+    else if (w.updated.slice(0, 10) !== S.today) texts.push(T.oldSync(dateText(w.updated.slice(0, 10), { day: "numeric", month: "long" })));
+    if (S.waiting) texts.push(T.waitingInfo(S.waiting));
+    if (!texts.length) return "";
+    if (MAC) texts.push(T.waitingPhone);
+    return `<div class="note row"><span>${texts.join(" ")}</span>${MAC ? "" : `<button class="btn small" data-do="sync" ${busy ? "disabled" : ""}>${T.sync}</button>`}</div>`;
+  }
+  // Averages of the last 7 days, the same numbers as in the widget
+  function weekCard() {
+    const w = S.week;
+    if (!w) return "";
+    const old = w.updated.slice(0, 10) !== S.today;
     const macro = (label, key) => {
       const perKg = w[key] != null && S.weight && SCALES[key] ? w[key] / S.weight : null;
-      return `<div><span class="sub">${label}</span> <b>${num(w[key])} g</b>${perKg == null ? "" : `<div class="sub">${dec(perKg)} g/kg</div>${scale(perKg, SCALES[key])}`}</div>`;
+      return `<div><span class="sub">${label}</span><b>${num(w[key])} g</b>${perKg == null ? "" : `<div class="sub">${dec(perKg)} g/kg</div>${scale(perKg, SCALES[key])}`}</div>`;
     };
-    const used = b.goal > 0 ? Math.min(kcal / b.goal, 1) * 100 : 100;
-    return `<div class="card">
-      <div class="row"><h2>${T.title}</h2><span class="sub ${old ? "bad" : ""}">${T.updated} ${stamp.toLocaleString(T.locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</span></div>
-      <div class="hero"><div><b class="big ${w.deficit >= 0 ? "good" : "bad"}">${w.deficit == null ? "–" : num(Math.abs(w.deficit))}</b><span class="sub">kcal · ${w.deficit == null || w.deficit >= 0 ? T.deficit : T.surplus}</span></div>
+    return `<div class="card" style="margin-top:20px">
+      <div class="row"><h2>${T.title}</h2><span class="sub ${old ? "bad" : ""}">${T.updated} ${new Date(w.updated).toLocaleString(T.locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</span></div>
+      <div class="hero"><div><b class="big-number ${w.deficit >= 0 ? "good" : "bad"}">${w.deficit == null ? "–" : num(Math.abs(w.deficit))}</b><span class="sub">kcal · ${w.deficit == null || w.deficit >= 0 ? T.deficit : T.surplus}</span></div>
         <div class="facts"><span>${T.expenditure}</span><b>${num(w.expenditure)}</b><span>${T.intake}</span><b>${num(w.kcal)}</b></div></div>
-      ${b.goal == null ? `<p>${num(kcal)} kcal ${T.eaten}</p>` : `
-      <div class="row"><span>${T.today} <b class="num">${num(kcal)}</b> <span class="sub">${T.of} ${num(b.goal)}</span></span>
-        <span class="${b.left < 0 ? "bad" : ""}"><b class="num">${num(Math.abs(b.left))}</b> kcal ${b.left < 0 ? T.over : T.left}</span></div>
-      <div class="bar"><i class="${b.left < 0 ? "over" : ""}" style="width:${used}%"></i></div>`}
-      <p class="sub">${b.proteinLeft == null ? T.noWeight : b.proteinLeft > 0 ? `${num(b.proteinLeft)} g ${T.proteinLeft}` : `✓ ${T.proteinDone}`}</p>
-      <div class="macros">${macro("P", "p")}${macro("F", "f")}${macro(T.carbs, "c")}</div>
-      <button class="btn" data-do="ideas" style="margin-top:16px">${T.ideas}</button>
-    </div>${old ? `<p class="note">${T.oldSync}</p>` : ""}`;
+      <div class="macros">${macro(T.protein, "p")}${macro(T.fat, "f")}${macro(T.carbsLong, "c")}</div></div>`;
   }
-  function kcalCell(m) {
+  // Half of the estimated range, marked if it is wide
+  function rangeCell(m) {
     const spread = m.range ? (m.range[1] - m.range[0]) / 2 : 0;
-    const wide = spread > m.kcal * 0.2;
-    return `<span class="k num">${num(m.kcal)}${spread >= 1 ? `<small class="${wide ? "wideRange" : ""}">±${num(spread)}</small>` : ""}</span>`;
+    return spread < 1 ? "" : `<span class="r ${spread > m.kcal * 0.2 ? "wideRange" : ""}">±${num(spread)} ${T.estimated}</span>`;
   }
+  const dot = (ok) => `<i class="dot ${ok ? "ok" : ""}" role="img" aria-label="${ok ? T.inHealth : T.waiting}"></i>`;
   const macroCells = (m) => `<span>P ${num(m.p)}</span><span>F ${num(m.f)}</span><span>${T.carbs} ${num(m.c)}</span>`;
   const nameOf = (m) => esc(m.name || T.meal);
+  const dayName = (d) => (d === S.today ? T.today : d === shift(S.today, -1) ? T.yesterday : dateText(d));
   function todayView() {
     const shown = day || S.today, list = S.meals.filter((m) => m.t.slice(0, 10) === shown);
-    const label = shown === S.today ? T.today : shown === shift(S.today, -1) ? T.yesterday : dateText(shown);
-    const waiting = S.waiting, canCopy = !MAC;
-    return `${balanceCard()}
-      ${waiting ? `<div class="note row"><span>${T.waitingInfo(waiting)}${canCopy ? "" : ` ${T.waitingPhone}`}</span>${canCopy ? `<button class="btn small" data-do="sync">${T.sync}</button>` : ""}</div>` : ""}
+    return `${todayCard()}${syncNote()}
       <div class="row day"><button data-do="day" data-n="-1" aria-label="${T.previousDay}" ${shown <= S.from ? "disabled" : ""}>‹</button>
-        <div><h2>${label}</h2><span class="sub">${num(total(list, "kcal"))} kcal · P ${num(total(list, "p"))} · F ${num(total(list, "f"))} · ${T.carbs} ${num(total(list, "c"))}</span></div>
+        <div aria-live="polite"><h2>${dayName(shown)}</h2><span class="sub">${num(total(list, "kcal"))} kcal · P ${num(total(list, "p"))} · F ${num(total(list, "f"))} · ${T.carbs} ${num(total(list, "c"))}</span></div>
         <button data-do="day" data-n="1" aria-label="${T.nextDay}" ${shown >= S.today ? "disabled" : ""}>›</button></div>
-      ${list.length ? list.map((m) => `<div class="swipe"><button class="meal" data-do="edit" data-id="${esc(m.id)}">
-          <span class="sub num">${esc(m.t.slice(11, 16))}</span><span class="n">${nameOf(m)}</span>${kcalCell(m)}
-          <span class="m">${macroCells(m)}<span class="dot ${m.inHealth ? "ok" : ""}">${m.inHealth ? T.inHealth : T.waiting}</span></span></button>
-          <button class="del" data-do="remove" data-id="${esc(m.id)}">${T.remove}</button></div>`).join("")
-        : `<div class="card empty"><b>${T.noMeals}</b><p class="sub">${shown === S.today ? T.noMealsHint : ""}</p></div>`}`;
+      ${list.length ? `${list.map((m) => `<div class="swipe"><button class="meal" data-do="edit" data-id="${esc(m.id)}">
+          <span class="sub num">${esc(m.t.slice(11, 16))}</span><span class="n">${nameOf(m)}</span><span class="k num">${num(m.kcal)}${dot(m.inHealth)}</span>
+          <span class="m">${macroCells(m)}${rangeCell(m)}</span></button>
+          <button class="del" data-do="remove" data-id="${esc(m.id)}">${T.remove}</button></div>`).join("")}
+        <div class="legend"><span><i class="dot ok"></i>${T.inHealth}</span><span><i class="dot"></i>${T.waiting}</span><span>P ${T.protein} · F ${T.fat} · ${T.carbs} ${T.carbsLong}</span></div>`
+        : `<div class="card empty"><b>${T.noMeals}</b></div>`}
+      ${weekCard()}`;
   }
 
   // ----- Favorites -----
   function favoritesView() {
-    const item = (x, i) => `<div class="fav"><button class="meal" data-do="portion" data-i="${i}"><span class="n">${nameOf(x)}</span>${kcalCell(x)}<span class="m">${macroCells(x)}</span></button>
+    const item = (x, i) => `<div class="fav"><button class="meal" data-do="portion" data-i="${i}"><span class="n">${nameOf(x)}</span><span class="k num">${num(x.kcal)}</span><span class="m">${macroCells(x)}</span></button>
       <button class="plus" data-do="log" data-i="${i}" aria-label="${T.log}: ${nameOf(x)}" ${busy ? "disabled" : ""}>+</button></div>`;
     const all = S.known.map((x, i) => [x, i]);
     const stars = all.filter(([x]) => x.favorite), recent = all.filter(([x]) => !x.favorite);
@@ -1781,29 +1855,47 @@ function ui(START, T, SCALES, MAC) {
   const xLabels = (y, lastDay) => [0, 10, 20, 29].map((i) =>
     `<text x="${(i + 0.5) * SLOT}" y="${y}" text-anchor="${i ? (i === 29 ? "end" : "middle") : "start"}">${esc(dateText(shift(lastDay, i - 29), { day: "numeric", month: "numeric" }))}</text>`).join("");
 
-  function balanceChart() {
+  function balanceSlots() {
     const byDay = Object.fromEntries(S.days.map((d) => [d.d, d]));
-    const slots = Array.from({ length: 30 }, (_, i) => { const d = shift(S.today, i - 30); return { d, data: byDay[d], value: deficitOf(byDay[d]) }; });
-    const values = slots.map((s) => s.value).filter((v) => v != null);
-    const average = mean(values);
-    const picked = slots.find((s) => s.d === selected);
-    const line = picked
-      ? picked.value == null ? `<b>–</b><div class="sub">${dateText(picked.d)} · ${T.noLog}</div>`
-        : `<b>${num(Math.abs(picked.value))} kcal ${picked.value >= 0 ? T.dayDeficit : T.daySurplus}</b><div class="sub">${dateText(picked.d)} · ${T.intake} ${num(picked.data.kcal)} · ${T.expenditure} ${num(picked.data.rest + (picked.data.active || 0))}</div>`
-      : average == null ? `<b>–</b>` : `<b>${num(Math.abs(average))} kcal ${average >= 0 ? T.avgDeficit : T.avgSurplus}</b><div class="sub">${T.tapDay}</div>`;
+    return Array.from({ length: 30 }, (_, i) => { const d = shift(S.today, i - 30); return { d, data: byDay[d], value: deficitOf(byDay[d]) }; });
+  }
+  // The numbers above the chart: the average, or the day that was picked
+  function balanceText() {
+    const slots = balanceSlots(), picked = slots.find((s) => s.d === selected);
+    if (picked) {
+      const { d, data, value } = picked;
+      return value == null ? `<b>–</b><div class="sub">${dateText(d)} · ${T.noLog}</div>`
+        : `<b>${num(Math.abs(value))} kcal</b><div class="sub">${value >= 0 ? T.dayDeficit : T.daySurplus} · ${dateText(d)}</div><div class="sub">${T.intake} ${num(data.kcal)} · ${T.expenditure} ${num(data.rest + (data.active || 0))}</div>`;
+    }
+    const average = mean(slots.map((s) => s.value).filter((v) => v != null));
+    return average == null ? `<b>–</b><div class="sub">${T.noSync}</div>`
+      : `<b>${num(Math.abs(average))} kcal</b><div class="sub">${average >= 0 ? T.avgDeficit : T.avgSurplus}</div><div class="sub">${T.tapDay}</div>`;
+  }
+  // Only changes what is different, so a finger can go on dragging
+  function pickDay(d) {
+    selected = d;
+    $("picked").innerHTML = balanceText();
+    for (const x of document.querySelectorAll("[data-bar]")) x.setAttribute("opacity", selected && selected !== x.dataset.bar ? 0.4 : 1);
+    $("stepBack").disabled = selected === shift(S.today, -30);
+    $("stepOn").disabled = !selected;
+  }
+  function balanceChart() {
+    const slots = balanceSlots(), values = slots.map((s) => s.value).filter((v) => v != null);
     const high = Math.max(...values, S.targetDeficit || 0, 100), low = Math.min(...values, S.targetDeficit || 0, 0);
     const H = 150, y = (v) => 6 + ((high - v) / (high - low)) * (H - 12);
     const bars = slots.map(({ d, value }, i) => {
-      const x = i * SLOT + 2, w = SLOT - 4, hit = `<rect x="${i * SLOT}" y="0" width="${SLOT}" height="${H}" fill="transparent" data-do="pick" data-d="${d}"/>`;
-      if (value == null) return hit;
+      const x = i * SLOT + 2, w = SLOT - 4;
+      if (value == null) return "";
       const h = Math.max(Math.abs(y(value) - y(0)), 1), r = Math.min(3, h), s = value >= 0 ? -1 : 1;
       return `<path d="M${x} ${y(0)}v${s * (h - r)}q0 ${s * r} ${r} ${s * r}h${w - 2 * r}q${r} 0 ${r} ${-s * r}v${-s * (h - r)}z"
-        fill="var(--${value >= 0 ? "green" : "orange"})" opacity="${selected && selected !== d ? 0.4 : 1}"/>${hit}`;
+        fill="var(--${value >= 0 ? "green" : "orange"})" data-bar="${d}" opacity="${selected && selected !== d ? 0.4 : 1}"/>`;
     }).join("");
     const grid = ticks(low, high).map((v) => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${W + 34}" y="${y(v) + 4}" text-anchor="end">${num(v)}</text>`).join("");
     const goal = S.targetDeficit ? `<line x1="0" x2="${W}" y1="${y(S.targetDeficit)}" y2="${y(S.targetDeficit)}" stroke="var(--sub)" stroke-width="1.5" stroke-dasharray="6 4" pointer-events="none"/>` : "";
-    return `<div class="card"><div class="row"><h2>${T.balance}</h2><span class="sub">${T.days30}</span></div><div class="read" aria-live="polite">${line}</div>
-      <svg viewBox="0 0 ${W + 36} ${H + 18}" role="img" aria-label="${T.balance}">${grid}${bars}${goal}${xLabels(H + 14, shift(S.today, -1))}</svg>
+    return `<div class="card"><div class="row"><h2>${T.balance}</h2><span class="sub">${T.days30}</span></div>
+      <div class="row" style="align-items:flex-start"><div class="read" id="picked" aria-live="polite" style="min-height:4.5rem">${balanceText()}</div>
+        <div class="step"><button id="stepBack" data-do="step" data-n="-1" aria-label="${T.previousDay}" ${values.length && selected !== shift(S.today, -30) ? "" : "disabled"}>‹</button><button id="stepOn" data-do="step" data-n="1" aria-label="${T.nextDay}" ${selected ? "" : "disabled"}>›</button></div></div>
+      <svg class="chart" id="chart" viewBox="0 0 ${W + 36} ${H + 18}" role="img" aria-label="${T.balance}">${grid}${bars}${goal}${xLabels(H + 14, shift(S.today, -1))}</svg>
       <div class="key"><span><i style="background:var(--green)"></i>${T.dayDeficit} ↑</span><span><i style="background:var(--orange)"></i>${T.daySurplus} ↓</span>${S.targetDeficit ? `<span>┄ ${T.goal} ${num(S.targetDeficit)}</span>` : ""}</div></div>`;
   }
   function weightCard() {
@@ -1850,11 +1942,23 @@ function ui(START, T, SCALES, MAC) {
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
   }
+  // For sheets with text fields: the buttons stay visible above the keyboard
+  const head = (title, label, action) => `<div class="head"><div class="row"><button data-do="close">${T.cancel}</button><h2>${title}</h2><button class="do" data-do="${action}">${label}</button></div>
+    <p class="bad" id="problem" role="alert" hidden></p></div>`;
+  function problem(text) {
+    $("problem").textContent = text || "";
+    $("problem").hidden = !text;
+  }
+  const star = (on, action) => `<button class="star" id="star" data-do="${action}" aria-pressed="${on}" aria-label="${T.star}" title="${T.star}">${on ? "★" : "☆"}</button>`;
+  function showStar(on) {
+    $("star").textContent = on ? "★" : "☆";
+    $("star").setAttribute("aria-pressed", String(on));
+  }
   const close = () => { draft = null; if (sheet.open) sheet.close(); };
   const portionButtons = () => `<div class="sub">${T.portion}</div><div class="seg">${PORTIONS.map(([f, label]) => `<button data-do="factor" data-f="${f}" aria-pressed="${draft.factor === f}">${label}</button>`).join("")}</div>`;
   const FIELDS = ["kcal", "p", "f", "c"];
   const round1 = (n) => Math.round(n * 10) / 10;
-  const fieldInputs = (m, factor = 1) => `<div class="four">${FIELDS.map((k) => `<label>${{ kcal: "kcal", p: "P (g)", f: "F (g)", c: `${T.carbs} (g)` }[k]}<input id="${k}" inputmode="decimal" autocomplete="off" value="${plain((m[k] || 0) * factor)}"></label>`).join("")}</div>
+  const fieldInputs = (m, factor = 1) => `<div class="four">${FIELDS.map((k) => `<label>${{ kcal: "kcal", p: `${T.protein} g`, f: `${T.fat} g`, c: `${T.carbs} g` }[k]}<input id="${k}" inputmode="decimal" autocomplete="off" placeholder="0" value="${m[k] == null ? "" : plain(m[k] * factor)}"></label>`).join("")}</div>
       <p class="sub" id="range" style="margin-bottom:12px"></p>`;
   const timeAndParts = (time, parts) => `<label>${T.time}<input id="time" type="datetime-local" value="${esc(time)}" max="${S.today}T23:59"></label>
       <label>${T.parts}<textarea id="parts" rows="${Math.min(Math.max(parts.length, 2), 8)}">${esc(parts.join("\n"))}</textarea></label>`;
@@ -1866,16 +1970,13 @@ function ui(START, T, SCALES, MAC) {
     if (!m) return;
     draft = { meal: m, factor: 1, base: Object.fromEntries(FIELDS.map((k) => [k, m[k] || 0])), range: m.range || null, touched: false };
     const source = T.sources[String(m.src || "").split(":")[0]];
-    open(`<h2>${T.edit}</h2>
-      <label>${T.name}<input id="name" value="${esc(m.name)}" autocomplete="off"></label>
+    open(`${head(T.edit, T.save, "save")}
+      <div class="named"><label>${T.name}<input id="name" value="${esc(m.name)}" autocomplete="off"></label>${star(isFavorite(m.name), "star")}</div>
       ${portionButtons()}
       ${fieldInputs(m)}
       ${timeAndParts(m.t.slice(0, 16), m.parts || [])}
       ${source ? `<p class="sub" style="margin-bottom:12px">${T.source}: ${source}</p>` : ""}
-      <button class="btn main" data-do="save">${T.save}</button>
-      <button class="btn" data-do="star" ${isFavorite(m.name) ? "disabled" : ""}>${isFavorite(m.name) ? `★ ${T.starred}` : `☆ ${T.star}`}</button>
-      <button class="btn red" data-do="askRemove">${T.remove}</button>
-      <button class="btn" data-do="close">${T.cancel}</button>`);
+      <button class="btn red" data-do="removeDraft">${T.remove}</button>`);
     showRange();
   }
   function showRange() {
@@ -1886,7 +1987,7 @@ function ui(START, T, SCALES, MAC) {
     draft.factor = f;
     for (const b of sheet.querySelectorAll("[data-f]")) b.setAttribute("aria-pressed", String(Number(b.dataset.f) === f));
     if (draft.meal) {
-      for (const k of FIELDS) $(k).value = plain(draft.base[k] * f);
+      for (const k of FIELDS) if ($(k).value.trim()) $(k).value = plain(draft.base[k] * f);
       showRange();
     } else {
       $("sum").innerHTML = portionText();
@@ -1910,15 +2011,13 @@ function ui(START, T, SCALES, MAC) {
     return out;
   }
 
-  // ----- New meal, only on a Mac. On iPhone and iPad the shortcut asks. -----
+  // ----- New meal: by hand, on a Mac also with Claude. Otherwise the shortcut asks. -----
   const MAX_PHOTOS = 3, PHOTO_SIZE = 1600;
   let photos = [];               // JPEGs as data URLs
   let ticket = 0, running = false;  // an answer with an old ticket was cancelled
+  // The day the new meal is for: the one that is shown, null for today
+  const otherDay = () => (tab === "today" && day && day !== S.today ? day : null);
   const now = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-  function problem(text) {
-    $("problem").textContent = text || "";
-    $("problem").hidden = !text;
-  }
   function mealSheet() {
     photos = [];
     draft = { entry: true };
@@ -1971,23 +2070,20 @@ function ui(START, T, SCALES, MAC) {
     send("estimate", { ticket: ++ticket, ...data });
   }
   // "grams" is only there for a barcode: the values are per 100 g then
-  function resultSheet(m, { star = false, time = now(), started = time } = {}) {
-    draft = { meal: m, isNew: true, star, started, factor: m.grams ? m.grams / 100 : 1, base: Object.fromEntries(FIELDS.map((k) => [k, m[k] || 0])), range: m.range || null };
-    open(`<h2>${m.src ? T.check : T.newMeal}</h2>
-      <label>${T.name}<input id="name" value="${esc(m.name)}" autocomplete="off"></label>
-      ${m.grams ? `<label>${T.amount}<input id="grams" inputmode="decimal" autocomplete="off" value="${plain(m.grams)}"></label>` : portionButtons()}
+  function resultSheet(m, { star: starred = false, time = otherDay() ? `${otherDay()}T12:00` : now(), started = otherDay() ? null : time } = {}) {
+    draft = { meal: m, isNew: true, star: starred, started, factor: m.grams ? m.grams / 100 : 1, base: Object.fromEntries(FIELDS.map((k) => [k, m[k] || 0])), range: m.range || null };
+    open(`${head(m.src ? T.check : T.newMeal, T.log, "logNew")}
+      <div class="named"><label>${T.name}<input id="name" value="${esc(m.name)}" autocomplete="off"></label>${star(starred, "starNew")}</div>
+      ${!m.src ? "" : m.grams ? `<label>${T.amount}<input id="grams" inputmode="decimal" autocomplete="off" value="${plain(m.grams)}"></label>` : portionButtons()}
       ${fieldInputs(m, draft.factor)}
       ${m.src === "ai:claude" ? `<label>${T.fix}<input id="fix" placeholder="${T.fixHint}" autocomplete="off"></label><button class="btn" id="run" data-do="fix" style="margin-bottom:14px">${T.fixDo}</button>` : ""}
-      ${timeAndParts(time, m.parts || [])}
-      <p class="bad" id="problem" role="alert" style="margin-bottom:12px" hidden></p>
-      <button class="btn main" data-do="logNew">${T.log}</button>
-      <button class="btn" data-do="starNew" aria-pressed="${star}">${star ? "★" : "☆"} ${T.star}</button>
-      <button class="btn" data-do="close">${T.cancel}</button>`);
+      ${timeAndParts(time, m.parts || [])}`);
     showRange();
+    if (!m.src) $(m.name ? "kcal" : "name").focus();
   }
   const currentValues = () => Object.fromEntries(FIELDS.map((k) => [k, round1(parse($(k).value) ?? 0)]));
   function logNew() {
-    if (!parse($("kcal").value)) return problem(T.kcalBad);
+    if (!parse($("kcal").value)) { problem(T.kcalBad); return $("kcal").focus(); }
     const { meal: m, factor, range, star, started } = draft, time = $("time").value;
     const meal = { name: $("name").value.trim(), ...currentValues(), parts: readParts(), src: m.src };
     if (m.grams && !meal.parts.length) meal.parts = [`${plain(factor * 100)} g`];
@@ -2032,14 +2128,17 @@ function ui(START, T, SCALES, MAC) {
   }
 
   // Apple Health keeps the old values: scripts and shortcuts cannot change them
-  function healthSheet() {
-    open(`<h2>${T.healthTitle}</h2><p>${T.healthText}</p><div class="btns">
-      ${MAC ? "" : `<button class="btn main" data-do="health">${T.openHealth}</button>`}<button class="btn" data-do="close">${MAC ? T.close : T.later}</button></div>`);
+  function healthSheet(deleted) {
+    open(`<h2>${deleted ? T.healthDeleted : T.healthTitle}</h2><p>${T.healthText}</p><div class="btns">
+      ${MAC ? "" : `<button class="btn main" data-do="health">${T.openHealth}</button>`}
+      ${deleted ? `<button class="btn" data-do="undo" data-id="${esc(deleted)}">${T.undo}</button>` : ""}
+      <button class="btn" data-do="close">${MAC ? T.close : T.later}</button></div>`);
   }
+  // Without a question, but it can be undone: in the toast, or in the sheet that covers it
   function remove(m) {
     close();
-    send("delete", { id: m.id });
-    if (m.inHealth) healthSheet();
+    send("delete", { id: m.id, quiet: m.inHealth });
+    if (m.inHealth) healthSheet(m.id);
   }
   const portionText = () => {
     const x = draft.known;
@@ -2059,25 +2158,25 @@ function ui(START, T, SCALES, MAC) {
   }
   function weightSheet() {
     draft = {};
-    open(`<h2>${T.logWeight}</h2><label>${T.weightHint}<input id="kg" inputmode="decimal" autocomplete="off" placeholder="${S.latestWeight == null ? "" : plain(S.latestWeight)}"></label>
-      <p class="bad" id="kgBad" role="alert" style="margin-bottom:12px" hidden>${T.weightBad}</p>
-      <button class="btn main" data-do="saveWeight">${T.save}</button><button class="btn" data-do="close">${T.cancel}</button>`);
+    open(`${head(T.weight, T.save, "saveWeight")}<label>${T.weightHint}<input id="kg" inputmode="decimal" autocomplete="off" placeholder="${S.latestWeight == null ? "" : plain(S.latestWeight)}"></label>`);
     $("kg").focus();
   }
-  // ----- Goals -----
+  // ----- Settings: goals and language -----
   const exact = (n) => String(n).replace(".", T.locale === "de-DE" ? "," : ".");
   function settingsSheet() {
-    const { targetDeficit, proteinPerKg, targetWeight } = S.settings, weight = S.latestWeight ?? S.week?.weight;
-    draft = { surplus: targetDeficit < 0 };
-    open(`<h2>${T.settings}</h2>
+    const { targetDeficit, proteinPerKg, targetWeight, language } = S.settings, weight = S.latestWeight ?? S.week?.weight;
+    draft = { surplus: targetDeficit < 0, language: language || "" };
+    open(`${head(T.settings, T.save, "saveSettings")}
+      <h3>${T.goals}</h3>
       <div class="seg">${[[0, T.planDeficit], [1, T.planSurplus]].map(([x, label]) => `<button data-do="plan" data-x="${x}" aria-pressed="${draft.surplus === !!x}">${label}</button>`).join("")}</div>
       <label>${T.perDay}<input id="plan" inputmode="numeric" autocomplete="off" value="${exact(Math.abs(targetDeficit ?? 0))}"></label>
       <label>${T.proteinGoal}<input id="perKg" inputmode="decimal" autocomplete="off" value="${proteinPerKg == null ? "" : exact(proteinPerKg)}"></label>
       <label>${T.targetWeight}<input id="target" inputmode="decimal" autocomplete="off" placeholder="${weight == null ? "" : T.current(plain(weight))}" value="${targetWeight == null ? "" : exact(targetWeight)}"></label>
       <p class="sub" style="margin-bottom:12px">${T.targetHint}</p>
-      <p style="margin-bottom:12px" id="result" aria-live="polite"></p>
-      <p class="bad" id="problem" role="alert" style="margin-bottom:12px" hidden></p>
-      <button class="btn main" data-do="saveSettings">${T.save}</button><button class="btn" data-do="close">${T.cancel}</button>`);
+      <p id="result" aria-live="polite"></p>
+      <h3 style="margin-top:24px">${T.language}</h3>
+      <div class="seg languages" role="group" aria-label="${T.language}">${[["", T.automatic], ["de", "Deutsch"], ["en", "English"]].map(([x, label]) => `<button data-do="language" data-l="${x}" aria-pressed="${draft.language === x}">${label}</button>`).join("")}</div>
+      <p class="sub">${T.languageHint}${MAC ? "" : ` ${T.languageShortcut}`}</p>`);
     showResult();
   }
   // The values in the sheet, "bad" is the text for the first invalid one
@@ -2086,7 +2185,7 @@ function ui(START, T, SCALES, MAC) {
     const text = $("target").value.trim(), target = text ? parse(text) : null;
     const bad = kcal == null || kcal > 2000 ? T.planBad : perKg == null || perKg < 0.5 || perKg > 4 ? T.proteinBad
       : text && (target == null || target < 20 || target > 400) ? T.weightBad : null;
-    return { bad, values: { targetDeficit: draft.surplus && kcal ? -kcal : kcal, proteinPerKg: perKg, targetWeight: target } };
+    return { bad, values: { targetDeficit: draft.surplus && kcal ? -kcal : kcal, proteinPerKg: perKg, targetWeight: target, language: draft.language || null } };
   }
   function showResult() {
     const { bad, values } = readSettings(), weight = values.targetWeight ?? S.latestWeight ?? S.week?.weight, need = S.week?.expenditure;
@@ -2095,20 +2194,23 @@ function ui(START, T, SCALES, MAC) {
   }
   function ideasSheet() {
     const b = S.budget;
-    const intro = b.left == null ? T.ideasUnknown : b.left <= 0 ? T.ideasOver : T.ideasFit(num(b.left), b.proteinLeft > 0 ? num(b.proteinLeft) : null);
+    const intro = T.ideasFit(num(b.left), b.proteinLeft > 0 ? num(b.proteinLeft) : null);
     open(`<h2>${T.ideas}</h2><p class="sub" style="margin-bottom:12px">${intro}</p>
       ${S.ideas.map((x, i) => `<button class="btn row" data-do="idea" data-i="${i}" style="text-align:left"><span>${nameOf(x)}${x.portion === 1 ? "" : " × ½"}</span><span class="sub" style="flex:none">${num(x.kcal * x.portion)} kcal · P ${num(x.p * x.portion)}</span></button>`).join("")
-        || (b.left > 0 ? `<p>${T.ideasNone}</p>` : "")}
+        || `<p>${T.ideasNone}</p>`}
       <div id="answer" aria-live="polite"></div>
-      <div class="btns">${b.left > 0 ? `<button class="btn main" id="ask" data-do="ask">${T.askAI(S.ai)}</button>` : ""}<button class="btn" data-do="close">${T.close}</button></div>`);
+      <div class="btns"><button class="btn main" id="ask" data-do="ask">${T.askAI(S.ai)}</button><button class="btn" data-do="close">${T.close}</button></div>`);
   }
 
   // ----- Actions -----
   const actions = {
-    tab: (d) => { tab = d.tab; selected = null; render(); scrollTo(0, 0); },
+    tab: (d) => { tab = d.tab; selected = null; render(); $("main").scrollTop = 0; },
     day: (d) => { const next = shift(day || S.today, Number(d.n)); day = next >= S.today ? null : next; render(); },
-    pick: (d) => { selected = selected === d.d ? null : d.d; render(); },
-    add: () => { if (!MAC) once("add"); else if (S) mealSheet(); },
+    step: (d) => {   // from the last day, "next" goes back to the average
+      const next = selected ? shift(selected, Number(d.n)) : shift(S.today, -1);
+      pickDay(next >= S.today ? null : next);
+    },
+    add: () => { if (!MAC) once("add", { day: S ? otherDay() : null }); else if (S) mealSheet(); },
     pickPhoto: () => $("file").click(),
     dropPhoto: (d) => { photos.splice(Number(d.i), 1); showPhotos(); },
     estimate: () => {
@@ -2116,28 +2218,20 @@ function ui(START, T, SCALES, MAC) {
       if (!text && !photos.length) return problem(T.foodMissing);
       estimate({ text, photos: photos.map((x) => x.split(",")[1]) });
     },
-    byHand: () => resultSheet({ name: $("food").value.trim() }),
+    byHand: () => { if (S) resultSheet({ name: $("food")?.value.trim() ?? "" }); },
     fix: () => {
       const text = $("fix").value.trim();
       if (text) estimate({ text, values: { name: $("name").value.trim(), ...currentValues(), parts: readParts() } });
     },
-    starNew: (d, button) => {
-      draft.star = !draft.star;
-      button.textContent = `${draft.star ? "★" : "☆"} ${T.star}`;
-      button.setAttribute("aria-pressed", String(draft.star));
-    },
+    starNew: () => showStar(draft.star = !draft.star),
     logNew,
     sync: () => once("sync"),
     csv: () => send("csv"),
     retry: () => once("refresh"),
     edit: (d) => editSheet(d.id),
     remove: (d) => { const m = S.meals.find((x) => x.id === d.id); if (m) remove(m); },
-    askRemove: () => {
-      const m = draft.meal;
-      open(`<h2>${T.removeSure}</h2><p>${nameOf(m)} · ${num(m.kcal)} kcal</p><div class="btns"><button class="btn red" data-do="removeDraft">${T.remove}</button><button class="btn" data-do="close">${T.cancel}</button></div>`);
-      draft = { meal: m };
-    },
     removeDraft: () => remove(draft.meal),
+    undo: (d) => { close(); $("toast").hidden = true; send("restore", { id: d.id }); },
     save: () => {
       const m = draft.meal, change = changes();
       close();
@@ -2146,10 +2240,11 @@ function ui(START, T, SCALES, MAC) {
       if (m.inHealth && ["kcal", "p", "f", "c", "t"].some((k) => k in change)) healthSheet();
     },
     star: (d, button) => {
-      const value = (k) => parse($(k).value) ?? 0;
-      send("star", { meal: { name: $("name").value.trim() || T.meal, kcal: value("kcal"), p: value("p"), f: value("f"), c: value("c"), parts: $("parts").value } });
-      button.disabled = true;
-      button.textContent = `★ ${T.starred}`;
+      const on = button.getAttribute("aria-pressed") !== "true", name = $("name").value.trim() || T.meal;
+      showStar(on);
+      if (on) return send("star", { meal: { name, ...currentValues(), parts: $("parts").value } });
+      const known = S.known.find((x) => x.favorite && (x.name === name || x.name === draft.meal.name));
+      if (known) send("unstar", { id: known.favorite });
     },
     starKnown: () => { const x = draft.known; close(); send("star", { meal: { ...x, src: undefined } }); },
     unstar: () => { const x = draft.known; close(); send("unstar", { id: x.favorite }); },
@@ -2161,7 +2256,7 @@ function ui(START, T, SCALES, MAC) {
     weigh: weightSheet,
     saveWeight: () => {
       const kg = parse($("kg").value);
-      if (kg == null || kg < 20 || kg > 400) { $("kgBad").hidden = false; return; }
+      if (kg == null || kg < 20 || kg > 400) return problem(T.weightBad);
       close();
       once("weight", { kg });
     },
@@ -2170,6 +2265,10 @@ function ui(START, T, SCALES, MAC) {
       draft.surplus = d.x === "1";
       for (const b of sheet.querySelectorAll("[data-x]")) b.setAttribute("aria-pressed", String(b.dataset.x === d.x));
       showResult();
+    },
+    language: (d) => {
+      draft.language = d.l;
+      for (const b of sheet.querySelectorAll("[data-l]")) b.setAttribute("aria-pressed", String(b.dataset.l === d.l));
     },
     saveSettings: () => {
       const { bad, values } = readSettings();
@@ -2197,14 +2296,57 @@ function ui(START, T, SCALES, MAC) {
     draft.base[k] = value / draft.factor;
     if (k === "kcal") { draft.range = null; showRange(); }
   });
+  // Drag across the bars to see the days, or tap one. Dragging up or down still scrolls.
+  let drag = null;
+  const dayAt = (event) => {
+    const box = $("chart").getBoundingClientRect(), at = ((event.clientX - box.left) / box.width) * (W + 36);
+    return shift(S.today, Math.min(Math.max(Math.floor(at / SLOT), 0), 29) - 30);
+  };
+  document.addEventListener("pointerdown", (event) => { if (event.target.closest("#chart")) drag = { x: event.clientX, moved: false }; });
+  document.addEventListener("pointermove", (event) => {
+    if (!drag || !$("chart")) return;
+    if (Math.abs(event.clientX - drag.x) > 5) drag.moved = true;
+    if (drag.moved && dayAt(event) !== selected) pickDay(dayAt(event));
+  });
+  document.addEventListener("pointerup", (event) => {
+    if (drag && !drag.moved && $("chart")) pickDay(dayAt(event) === selected ? null : dayAt(event));
+    drag = null;
+  });
+  document.addEventListener("pointercancel", () => { drag = null; });
   // Coming back from a shortcut or another app
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") send("refresh"); });
 
+  // Text size of iOS: the page uses rem, 17px is the default. The Mac has no such setting.
+  // The title goes between "Close" and the share button of Scriptable. The page is
+  // below that bar if iOS reports a large safe area at the top.
+  function measure() {
+    const root = document.documentElement, probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;visibility:hidden;font-size:17px;font:-apple-system-body;height:var(--safe)";
+    document.body.append(probe);
+    const size = MAC ? 17 : Math.min(parseFloat(getComputedStyle(probe).fontSize) || 17, 34), top = probe.offsetHeight;
+    probe.remove();
+    root.style.fontSize = `${size}px`;
+    root.classList.toggle("big", size >= 22);
+    $("nav").hidden = MAC || innerWidth > innerHeight || top < 60;
+  }
+  addEventListener("resize", measure);
+  document.addEventListener("visibilitychange", measure);
+
+  const views = { today: todayView, history: historyView, favorites: favoritesView };
+  // The texts outside of "view" and the sheets
+  function frame() {
+    $("tabs").innerHTML = Object.keys(views).map((k) => `<button role="tab" data-do="tab" data-tab="${k}">${T[k]}</button>`).join("");
+    $("gear").title = T.settings;
+    $("gear").setAttribute("aria-label", T.settings);
+  }
+  const keyOf = (x) => JSON.stringify(x.dataset);
   function render() {
-    const views = { today: todayView, history: historyView, favorites: favoritesView };
-    $("tabs").innerHTML = Object.keys(views).map((k) => `<button role="tab" data-do="tab" data-tab="${k}" aria-selected="${tab === k}">${T[k]}</button>`).join("");
+    const focused = $("view").contains(document.activeElement) ? keyOf(document.activeElement) : null;
+    for (const x of $("tabs").children) x.setAttribute("aria-selected", String(x.dataset.tab === tab));
     $("view").innerHTML = (error ? `<div class="note row"><span class="bad">${esc(error)}</span><button class="btn small" data-do="retry">${T.retry}</button></div>` : "") + (S ? views[tab]() : "");
-    $("add").innerHTML = `<button class="btn main" data-do="add" ${busy ? "disabled" : ""}>+ ${T.addMeal}</button>`;
+    const other = S && otherDay(), name = other && (other === shift(S.today, -1) ? T.yesterday.toLowerCase() : dateText(other));
+    $("add").innerHTML = `<button class="btn main" data-do="add" ${busy ? "disabled" : ""}>+ ${other ? T.addMealFor(name) : T.addMeal}</button>${MAC ? "" : `<button class="btn manual" data-do="byHand" aria-label="${T.manualLong}" title="${T.manualLong}" ${busy ? "disabled" : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14.5 6l3.5 3.5"/></svg>${T.manual}</button>`}`;
+    if (focused) [...$("view").querySelectorAll("[data-do]")].find((x) => keyOf(x) === focused)?.focus({ preventScroll: true });
   }
   let timer;
   window.App = {
@@ -2216,11 +2358,18 @@ function ui(START, T, SCALES, MAC) {
       if (day && day < S?.from) day = null;
       render();
     },
-    toast(text) {
-      $("toast").textContent = text;
+    language(name, texts) {
+      T = texts;
+      document.documentElement.lang = name;
+      frame();
+      render();
+    },
+    // "undo" is the id of a deleted meal
+    toast(text, undo) {
+      $("toast").innerHTML = `<span>${esc(text)}</span>${undo ? `<button data-do="undo" data-id="${esc(undo)}">${T.undo}</button>` : ""}`;
       $("toast").hidden = false;
       clearTimeout(timer);
-      timer = setTimeout(() => { $("toast").hidden = true; }, 2500 + text.length * 40);
+      timer = setTimeout(() => { $("toast").hidden = true; }, (undo ? 6000 : 2500) + text.length * 40);
     },
     answer(text, problem) {
       if (!$("answer")) return;
@@ -2236,6 +2385,8 @@ function ui(START, T, SCALES, MAC) {
       resultSheet(meal, draft.isNew ? { star: draft.star, time: $("time").value, started: draft.started } : undefined);
     },
   };
+  measure();
+  frame();
   render();
 }
 
@@ -2252,9 +2403,12 @@ function source(value) {
 function pageHTML(state) {
   return `<!DOCTYPE html><html lang="${language}"><head><meta charset="utf-8"><title>ScriptPlate</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><style>${CSS}</style></head>
-<body><main><div class="top"><div class="tabs" role="tablist" id="tabs"></div>
-<button class="gear" data-do="settings" aria-label="${T.settings}" title="${T.settings}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></button></div><div id="view"></div></main><div class="add" id="add"></div>
-<dialog id="sheet"></dialog><div id="toast" role="status" hidden></div>
+<body><div id="nav" hidden><img src="${ICON}" alt=""><span>ScriptPlate</span></div>
+<header class="top"><div class="tabs" role="tablist" id="tabs"></div>
+<button class="gear" id="gear" data-do="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></button></header>
+<main id="main"><div id="view"></div></main>
+<footer><div id="toast" role="status" hidden></div><div class="add" id="add"></div></footer>
+<dialog id="sheet"></dialog>
 <script>(${ui})(${source(state)},${source(T)},${source({ p: SCALE_PROTEIN, f: SCALE_FAT, colors: SCALE_COLORS })},${ON_MAC})</script></body></html>`;
 }
 
@@ -2271,7 +2425,7 @@ async function message(text) {
 }
 
 // Starts the shortcut "ScriptPlate" and resolves with its output. Without a text
-// it logs a meal, "sync" starts the sync, anything that starts with "ScriptPlate
+// it logs a meal, "ScriptPlate day 2026-12-17" does that for an earlier day, "sync" starts the sync, anything that starts with "ScriptPlate
 // question" goes to Apple Intelligence. Not used on a Mac. Scriptable is in the background
 // meanwhile. Returning by hand rejects, although the shortcut may go on.
 async function runShortcut(text) {
@@ -2348,13 +2502,14 @@ async function main() {
     const reply = await write(request, ON_MAC ? T.logged : T.syncing);
     if (reply.ok && !ON_MAC) sync();
   }
+  const removed = new Map();      // deleted meals by id, for undo
   const handlers = {
     refresh,
-    async add() {
+    async add({ day }) {
       // Frees the button right away: the answer may never come
       call("update", state, problem);
       try {
-        await runShortcut();
+        await runShortcut(day ? `ScriptPlate day ${day}` : undefined);
       } catch (e) {
         watchUntil = Date.now() + 120000;
         if (!leftEarly(e)) call("toast", T.shortcutError(e.message));
@@ -2368,10 +2523,37 @@ async function main() {
       await sync();
     },
     update: ({ id, changes }) => write({ op: "update", id, changes }, T.saved),
-    delete: ({ id }) => write({ op: "delete", id }, T.removed),
-    async settings({ values }) { await store.saveSettings(values); call("toast", T.saved); await refresh(); },
+    // "quiet": the page shows a sheet with the undo button instead of the toast
+    async delete({ id, quiet }) {
+      const reply = await store.handle({ op: "delete", id });
+      if (!reply.ok) call("toast", reply.error);
+      else {
+        removed.set(id, reply.meal);
+        if (!quiet) call("toast", T.removed, id);
+      }
+      await refresh();
+    },
+    async restore({ id }) {
+      if (!removed.has(id)) return;
+      await store.restore(removed.get(id));
+      removed.delete(id);
+      call("toast", T.restored);
+      await refresh();
+    },
+    async settings({ values }) {
+      await store.saveSettings(values);
+      const next = await store.language();
+      if (next !== language) {
+        language = next;
+        T = TEXTS[next];
+        mac?.setLanguage(next);
+        call("language", next, T);
+      }
+      call("toast", T.saved);
+      await refresh();
+    },
     async star({ meal }) { await store.saveFavorite(meal); call("toast", T.starred); await refresh(); },
-    async unstar({ id }) { await store.removeFavorite(id); await refresh(); },
+    async unstar({ id }) { await store.removeFavorite(id); call("toast", T.unstarred); await refresh(); },
     async ask() {
       try {
         const prompt = ideasPrompt(state);
@@ -2478,6 +2660,7 @@ function findRequest() {
   return null;
 }
 const request = findRequest();
+language = await createStore().language();
 if (config.runsInWidget) await showWidget();
 else if (ON_MAC && config.runsInMenuBar) ScriptX.setMenuBar(await createMac({ store: createStore(), language }).menuBar(args.menuBarAction));
 else if (ON_MAC && config.runsOnSchedule) await createMac({ store: createStore(), language }).notifyReview();

@@ -11,6 +11,11 @@ no input    Log a meal: by text, photo or both (an Apple Intelligence model
             Apple Health and one line goes to the ScriptPlate meal log. The menu
             can also start the sync.
 
+"ScriptPlate day 2026-12-17"
+            The same for an earlier day: the app sends this if you look at one.
+            The meal goes to the log first, the sync then copies it to Apple
+            Health with the right date.
+
 "sync"      1. Copies entries that are only in the ScriptPlate log (meals from a
                Mac, favorites and weights logged in the app) to Apple Health,
                with their original time. Each one is marked right after it was
@@ -24,6 +29,8 @@ a question  (starts with "ScriptPlate question") Passes it to Apple Intelligence
 
 Logging a meal continues with the slow sync only if the script asks for it: at
 the first meal of the day, or if entries are waiting.
+
+The texts are English or German, like the app.
 
 On a Mac there is no Apple Health. The meal only goes to the log, and the sync on
 the iPhone or iPad copies it later.
@@ -382,6 +389,52 @@ if ModelName == "iPad" {
     @Mac = "no"
 }
 
+// ---------- Language ----------
+
+// Shortcuts cannot ask for the language, but names the weekday in it. All German
+// names contain "tag", except for "Mittwoch".
+const Weekday = formatDate(CurrentDate, "Custom", "EEEE")
+const WeekdayText = "{Weekday}"
+@German = "no"
+if WeekdayText contains "tag" {
+    @German = "yes"
+}
+if WeekdayText contains "Mittwoch" {
+    @German = "yes"
+}
+@TextDescribe = "Describe your meal"
+@TextCode = "Barcode number"
+@TextGrams = "How many grams?"
+@TextNotFound = "Product not found. Describe your meal"
+@TextWhich = "Which meal?"
+@TextNoMeals = "No meals yet. Describe your meal"
+@TextName = "Name of the meal"
+@TextPortion = "Portion (1 = as estimated)"
+@TextCancelled = "Logging cancelled."
+@TextNoAnswer = "ScriptPlate did not answer."
+@TextMaybeMissing = "The meal may be missing in the ScriptPlate log. In Apple Health:"
+@TextNotLogged = "The meal is not in the ScriptPlate log. In Apple Health:"
+@TextMac = "A Mac has no Apple Health. Sync on your iPhone or iPad."
+@TextTime = "ScriptPlate: this time was not understood:"
+@TextNotMarked = "An entry is in Apple Health, but could not be marked as synced. Do not sync again before this is fixed."
+if @German == "yes" {
+    @TextDescribe = "Beschreibe deine Mahlzeit"
+    @TextCode = "Barcode-Nummer"
+    @TextGrams = "Wie viel Gramm?"
+    @TextNotFound = "Produkt nicht gefunden. Beschreibe deine Mahlzeit"
+    @TextWhich = "Welche Mahlzeit?"
+    @TextNoMeals = "Noch keine Mahlzeiten. Beschreibe deine Mahlzeit"
+    @TextName = "Name der Mahlzeit"
+    @TextPortion = "Portion (1 = wie geschätzt)"
+    @TextCancelled = "Nicht eingetragen."
+    @TextNoAnswer = "ScriptPlate hat nicht geantwortet."
+    @TextMaybeMissing = "Die Mahlzeit fehlt vielleicht im Log von ScriptPlate. In Apple Health:"
+    @TextNotLogged = "Die Mahlzeit steht nicht im Log von ScriptPlate. In Apple Health:"
+    @TextMac = "Ein Mac hat kein Apple Health. Gleiche am iPhone oder iPad ab."
+    @TextTime = "ScriptPlate: Diese Zeit wurde nicht verstanden:"
+    @TextNotMarked = "Ein Eintrag steht in Apple Health, ließ sich aber nicht als übertragen markieren. Gleiche erst wieder ab, wenn das behoben ist."
+}
+
 // ---------- Log a meal ----------
 
 if @Mode == "meal" {
@@ -392,81 +445,108 @@ if @Mode == "meal" {
     @Factor = 1
     @Portion = 1
 
-    menu "What did you eat?" {
-        item "Text":
-            @Description = prompt("Describe your meal")
-        item "Photo":
-            if @Mac == "yes" {
-                @Photo = selectFile()
-            } else {
-                @Photo = takePhoto()
-            }
-        item "Text + Photo":
-            if @Mac == "yes" {
-                @Photo = selectFile()
-            } else {
-                @Photo = takePhoto()
-            }
-            @Description = prompt("Describe your meal")
-        item "Barcode":
-            @Code = ""
-            if @Mac == "yes" {
-                @Code = prompt("Barcode number")
-            } else {
-                @Code = scanCode()
-            }
-            const ProductRequest = {"op": "barcode", "code": "{@Code}"}
-            @Reply = ""
-            if @Mac == "yes" {
-                const ProductReplyText = askScriptX("{ProductRequest}")
-                @Reply = getDictionary(ProductReplyText)
-            } else {
-                @Reply = askStore(ProductRequest)
-            }
-            const ProductReply = getDictionary(@Reply)
-            const ProductFound = getValue(ProductReply, "found")
-            const ProductState = "{ProductFound}"
-            if ProductState == "yes" {
-                // Values per 100 g
-                const ProductValue = getValue(ProductReply, "product")
-                const Product = getDictionary(ProductValue)
-                @Meal = Product
-                const ProductName = getValue(Product, "name")
-                const Serving = getValue(Product, "grams")
-                const Grams = prompt("How many grams? {ProductName}", "Number", "{Serving}")
-                @Factor = Grams / 100
-                @Parts = "{ProductName} {Grams} g"
-                @Source = "store"
-            } else {
-                @Description = prompt("Product not found. Describe your meal")
-            }
-        item "Favorite or recent":
-            const ChoicesRequest = {"op": "choices"}
-            @Reply = ""
-            if @Mac == "yes" {
-                const ChoicesReplyText = askScriptX("{ChoicesRequest}")
-                @Reply = getDictionary(ChoicesReplyText)
-            } else {
-                @Reply = askStore(ChoicesRequest)
-            }
-            const ChoicesReply = getDictionary(@Reply)
-            const ChoicesFound = getValue(ChoicesReply, "found")
-            const ChoicesState = "{ChoicesFound}"
-            if ChoicesState == "yes" {
-                const Labels = getValue(ChoicesReply, "labels")
-                const ChoicesValue = getValue(ChoicesReply, "choices")
-                const Choices = getDictionary(ChoicesValue)
-                const Label = chooseFromList(Labels, "Which meal?")
-                const ChoiceValue = getValue(Choices, "{Label}")
-                const Choice = getDictionary(ChoiceValue)
-                @Meal = Choice
-                @Parts = getValue(Choice, "parts")
-                @Source = "store"
-            } else {
-                @Description = prompt("No meals yet. Describe your meal")
-            }
-        item "Sync with Apple Health":
-            @Mode = "sync"
+    // Menu items cannot be variables, so there is one menu per language
+    @Kind = ""
+    if @German == "yes" {
+        menu "Was hast du gegessen?" {
+            item "Text":
+                @Kind = "text"
+            item "Foto":
+                @Kind = "photo"
+            item "Text + Foto":
+                @Kind = "photo and text"
+            item "Barcode":
+                @Kind = "barcode"
+            item "Favorit oder zuletzt gegessen":
+                @Kind = "favorite"
+            item "Mit Apple Health abgleichen":
+                @Mode = "sync"
+        }
+    } else {
+        menu "What did you eat?" {
+            item "Text":
+                @Kind = "text"
+            item "Photo":
+                @Kind = "photo"
+            item "Text + Photo":
+                @Kind = "photo and text"
+            item "Barcode":
+                @Kind = "barcode"
+            item "Favorite or recent":
+                @Kind = "favorite"
+            item "Sync with Apple Health":
+                @Mode = "sync"
+        }
+    }
+
+    if @Kind contains "photo" {
+        if @Mac == "yes" {
+            @Photo = selectFile()
+        } else {
+            @Photo = takePhoto()
+        }
+    }
+    if @Kind contains "text" {
+        @Description = prompt("{@TextDescribe}")
+    }
+    if @Kind == "barcode" {
+        @Code = ""
+        if @Mac == "yes" {
+            @Code = prompt("{@TextCode}")
+        } else {
+            @Code = scanCode()
+        }
+        const ProductRequest = {"op": "barcode", "code": "{@Code}"}
+        @Reply = ""
+        if @Mac == "yes" {
+            const ProductReplyText = askScriptX("{ProductRequest}")
+            @Reply = getDictionary(ProductReplyText)
+        } else {
+            @Reply = askStore(ProductRequest)
+        }
+        const ProductReply = getDictionary(@Reply)
+        const ProductFound = getValue(ProductReply, "found")
+        const ProductState = "{ProductFound}"
+        if ProductState == "yes" {
+            // Values per 100 g
+            const ProductValue = getValue(ProductReply, "product")
+            const Product = getDictionary(ProductValue)
+            @Meal = Product
+            const ProductName = getValue(Product, "name")
+            const Serving = getValue(Product, "grams")
+            const Grams = prompt("{@TextGrams} {ProductName}", "Number", "{Serving}")
+            @Factor = Grams / 100
+            @Parts = "{ProductName} {Grams} g"
+            @Source = "store"
+        } else {
+            @Description = prompt("{@TextNotFound}")
+        }
+    }
+    if @Kind == "favorite" {
+        const ChoicesRequest = {"op": "choices"}
+        @Reply = ""
+        if @Mac == "yes" {
+            const ChoicesReplyText = askScriptX("{ChoicesRequest}")
+            @Reply = getDictionary(ChoicesReplyText)
+        } else {
+            @Reply = askStore(ChoicesRequest)
+        }
+        const ChoicesReply = getDictionary(@Reply)
+        const ChoicesFound = getValue(ChoicesReply, "found")
+        const ChoicesState = "{ChoicesFound}"
+        if ChoicesState == "yes" {
+            const Labels = getValue(ChoicesReply, "labels")
+            const ChoicesValue = getValue(ChoicesReply, "choices")
+            const Choices = getDictionary(ChoicesValue)
+            const Label = chooseFromList(Labels, "{@TextWhich}")
+            const ChoiceValue = getValue(Choices, "{Label}")
+            const Choice = getDictionary(ChoiceValue)
+            @Meal = Choice
+            @Parts = getValue(Choice, "parts")
+            @Source = "store"
+        } else {
+            @Description = prompt("{@TextNoMeals}")
+        }
     }
 }
 
@@ -475,7 +555,6 @@ if @Mode == "meal" {
     // 2. Get the values: from the model, or from the store (barcode, favorite).
     if @Source == "ai" {
         // The weekday tells the model the language of the device.
-        const Weekday = formatDate(CurrentDate, "Custom", "EEEE")
         const Answer = estimateNutrition("Analyze this food input and return ONLY a JSON-formatted answer with the keys 'name', 'calories', 'calories_min', 'calories_max', 'fat', 'carbs', 'protein' and 'parts'.\n'name' is a short name of the meal (at most 5 words). 'parts' is one text with the ingredients and their estimated amounts, separated by semicolons. Write both in the language of the description, or without a description in the language of the word '{Weekday}'.\nAll other values must be plain numbers (calories in kcal, macros in grams) for the whole meal. 'calories_min' and 'calories_max' are the realistic range of your estimate.\nInput:\nDescription: {@Description}\nPhoto: {@Photo}")
         @Name = getValue(Answer, "name")
         @BaseCalories = getValue(Answer, "calories")
@@ -511,33 +590,79 @@ if @Mode == "meal" {
     const ShownProtein = round(RawProtein)
     @Favorite = "no"
 
-    menu "{@Name}\n{ShownCalories} kcal{@Range}\n{ShownProtein} g protein\n{ShownFat} g fat\n{ShownCarbs} g carbs\nLog this meal?" {
-        item "Yes":
-            @Portion = 1
-        item "Half portion (× ½)":
-            @Portion = 0.5
-        item "Larger portion (× 1½)":
-            @Portion = 1.5
-        item "Double portion (× 2)":
-            @Portion = 2
-        item "Change name and portion":
-            @Name = prompt("Name of the meal", "Text", "{@Name}")
-            @Portion = prompt("Portion (1 = as estimated)", "Number", "1")
-        item "Yes, and save as favorite":
-            @Favorite = "yes"
-        item "No":
-            show("Logging cancelled.")
-            stop()
+    @Decision = ""
+    if @German == "yes" {
+        menu "{@Name}\n{ShownCalories} kcal{@Range}\n{ShownProtein} g Protein\n{ShownFat} g Fett\n{ShownCarbs} g Kohlenhydrate\nDiese Mahlzeit eintragen?" {
+            item "Ja":
+                @Decision = "yes"
+            item "Halbe Portion (× ½)":
+                @Decision = "half"
+            item "Größere Portion (× 1½)":
+                @Decision = "larger"
+            item "Doppelte Portion (× 2)":
+                @Decision = "double"
+            item "Name und Portion ändern":
+                @Decision = "change"
+            item "Ja, und als Favorit merken":
+                @Decision = "favorite"
+            item "Nein":
+                @Decision = "no"
+        }
+    } else {
+        menu "{@Name}\n{ShownCalories} kcal{@Range}\n{ShownProtein} g protein\n{ShownFat} g fat\n{ShownCarbs} g carbs\nLog this meal?" {
+            item "Yes":
+                @Decision = "yes"
+            item "Half portion (× ½)":
+                @Decision = "half"
+            item "Larger portion (× 1½)":
+                @Decision = "larger"
+            item "Double portion (× 2)":
+                @Decision = "double"
+            item "Change name and portion":
+                @Decision = "change"
+            item "Yes, and save as favorite":
+                @Decision = "favorite"
+            item "No":
+                @Decision = "no"
+        }
+    }
+    if @Decision == "half" {
+        @Portion = 0.5
+    }
+    if @Decision == "larger" {
+        @Portion = 1.5
+    }
+    if @Decision == "double" {
+        @Portion = 2
+    }
+    if @Decision == "change" {
+        @Name = prompt("{@TextName}", "Text", "{@Name}")
+        @Portion = prompt("{@TextPortion}", "Number", "1")
+    }
+    if @Decision == "favorite" {
+        @Favorite = "yes"
+    }
+    if @Decision == "no" {
+        show("{@TextCancelled}")
+        stop()
     }
 
-    // 4. Log to Apple Health (not on a Mac).
+    // 4. Log to Apple Health (not on a Mac). A meal for an earlier day is left to
+    // the sync, which writes it with its date.
     @Total = @Factor * @Portion
     @Calories = @BaseCalories * @Total
     @Fat = @BaseFat * @Total
     @Carbs = @BaseCarbs * @Total
     @Protein = @BaseProtein * @Total
     @Health = "no"
-    if @Mac == "no" {
+    @Write = "yes"
+    if @Mac == "yes" {
+        @Write = "no"
+    }
+    if InputText contains "ScriptPlate day" {
+        @Write = "no"
+    }
+    if @Write == "yes" {
         logDietaryEnergy()
         logFat()
         logCarbs()
@@ -546,7 +671,7 @@ if @Mode == "meal" {
     }
 
     // 5. Add the meal to the log. The store multiplies the values by "factor".
-    const LogRequest = {"op": "add", "health": "{@Health}", "favorite": "{@Favorite}", "meal": {"name": "{@Name}", "kcal": "{@BaseCalories}", "p": "{@BaseProtein}", "f": "{@BaseFat}", "c": "{@BaseCarbs}", "calories_min": "{@Min}", "calories_max": "{@Max}", "parts": "{@Parts}", "factor": "{@Total}", "portion": "{@Portion}", "src": "{@Source}"}}
+    const LogRequest = {"op": "add", "health": "{@Health}", "favorite": "{@Favorite}", "day": "{InputText}", "meal": {"name": "{@Name}", "kcal": "{@BaseCalories}", "p": "{@BaseProtein}", "f": "{@BaseFat}", "c": "{@BaseCarbs}", "calories_min": "{@Min}", "calories_max": "{@Max}", "parts": "{@Parts}", "factor": "{@Total}", "portion": "{@Portion}", "src": "{@Source}"}}
     @Reply = ""
     if @Mac == "yes" {
         const LogReplyText = askScriptX("{LogRequest}")
@@ -565,11 +690,11 @@ if @Mode == "meal" {
         }
     }
     if !NextStep {
-        show("ScriptPlate did not answer. The meal may be missing in the ScriptPlate log (in Apple Health: {@Health}).")
+        show("{@TextNoAnswer} {@TextMaybeMissing} {@Health}")
     }
     if NextStep == "error" {
         const LogError = getValue(LogReply, "error")
-        show("The meal is not in the ScriptPlate log (in Apple Health: {@Health}): {LogError}")
+        show("{@TextNotLogged} {@Health}\n{LogError}")
     }
 }
 
@@ -577,7 +702,7 @@ if @Mode == "meal" {
 
 if @Mode == "sync" {
     if @Mac == "yes" {
-        show("A Mac has no Apple Health. Sync on your iPhone or iPad.")
+        show("{@TextMac}")
         stop()
     }
 
@@ -605,7 +730,7 @@ if @Mode == "sync" {
         const CheckText = "{Check}"
         const LocalText = "{Local}"
         if CheckText != LocalText {
-            show("ScriptPlate: the time {Time} was not understood ({CheckText}).")
+            show("{@TextTime} {Time} ({CheckText})")
             stop()
         }
         @Calories = getValue(LoggedMeal, "kcal")
@@ -621,11 +746,11 @@ if @Mode == "sync" {
         const SyncedNext = getValue(SyncedReply, "next")
         const SyncedState = "{SyncedNext}"
         if !SyncedState {
-            show("ScriptPlate did not answer. A meal is in Apple Health, but not marked as synced.")
+            show("{@TextNoAnswer} {@TextNotMarked}")
             stop()
         }
         if SyncedState == "error" {
-            show("ScriptPlate: a meal is in Apple Health, but could not be marked as synced. Do not sync again before this is fixed.")
+            show("{@TextNotMarked}")
             stop()
         }
     }
@@ -643,7 +768,7 @@ if @Mode == "sync" {
         const EntryCheckText = "{EntryCheck}"
         const EntryLocalText = "{EntryLocal}"
         if EntryCheckText != EntryLocalText {
-            show("ScriptPlate: the time {EntryTime} was not understood ({EntryCheckText}).")
+            show("{@TextTime} {EntryTime} ({EntryCheckText})")
             stop()
         }
         @Weight = getValue(Entry, "kg")
@@ -653,11 +778,11 @@ if @Mode == "sync" {
         const EntryNext = getValue(EntryReply, "next")
         const EntryState = "{EntryNext}"
         if !EntryState {
-            show("ScriptPlate did not answer. A weight is in Apple Health, but not marked as synced.")
+            show("{@TextNoAnswer} {@TextNotMarked}")
             stop()
         }
         if EntryState == "error" {
-            show("ScriptPlate: a weight is in Apple Health, but could not be marked as synced. Do not sync again before this is fixed.")
+            show("{@TextNotMarked}")
             stop()
         }
     }
@@ -719,7 +844,7 @@ if @Mode == "sync" {
     const HealthNext = getValue(HealthReply, "next")
     const HealthState = "{HealthNext}"
     if !HealthState {
-        show("ScriptPlate did not answer.")
+        show("{@TextNoAnswer}")
     }
     if HealthState == "error" {
         const HealthError = getValue(HealthReply, "error")

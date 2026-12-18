@@ -7,7 +7,7 @@
 //   health.json      daily values from Apple Health (written by the sync)
 //   sync.iPhone.json {"ids": [...]}: meals and weights this device has copied to Apple Health
 //   favorites.json   [{id, name, kcal, p, f, c, parts}]
-//   settings.json    goals, see DEFAULT_SETTINGS
+//   settings.json    goals and language, see DEFAULT_SETTINGS
 //
 // The log is append-only: a change is a new line with the same id and a higher
 // version "v", a deletion is a line with "deleted": true. Every device writes
@@ -36,6 +36,7 @@ const DEFAULT_SETTINGS = {
   proteinPerKg: 2.0,              // g per kg body weight
   fatPerKg: 0.8,                  // g per kg body weight
   targetWeight: null,             // kg
+  language: null,                 // "en", "de" or null for the language of the device
 };
 
 // ---------- Dates ----------
@@ -179,6 +180,7 @@ function createStore(options = {}) {
   const root = fm.joinPath(documents, FOLDER);
   const at = (...names) => names.reduce((path, name) => fm.joinPath(path, name), root);
   const today = () => dayOf(clock());
+  const deviceLanguage = () => options.language || String(Device.language()).slice(0, 2);
   const fetchJSON = options.fetchJSON || ((url) => {
     const request = new Request(url);
     request.headers = { "User-Agent": "ScriptPlate/2.0" };
@@ -299,6 +301,14 @@ function createStore(options = {}) {
     const old = await find(id);
     await append(old.t.slice(0, 10), { id, v: (old.v || 1) + 1, deleted: true, changed: isoLocal(clock()), dev: device });
     return old;
+  }
+  // Undoes remove(), "meal" is what it returned
+  async function restore(meal) {
+    const day = meal.t.slice(0, 10), latest = (await load(day, day)).get(meal.id);
+    if (latest && !latest.deleted) return latest;
+    const restored = { ...meal, v: (latest?.v || meal.v || 1) + 1, changed: isoLocal(clock()), dev: device };
+    await append(day, restored);
+    return restored;
   }
 
   // ----- Weights -----
@@ -501,6 +511,12 @@ function createStore(options = {}) {
     writeJSON("settings.json", all);
     return all;
   }
+  // "en" or "de", for all texts. Works without the settings as well.
+  async function language() {
+    const chosen = (await settings().catch(() => ({}))).language;
+    if (chosen === "en" || chosen === "de") return chosen;
+    return deviceLanguage() === "de" ? "de" : "en";
+  }
   async function favorites() {
     return (await readJSON("favorites.json")) || [];
   }
@@ -558,7 +574,7 @@ function createStore(options = {}) {
   // Everything the app shows
   async function overview() {
     const from = shiftDay(today(), -APP_DAYS);
-    const [w, { targetDeficit, proteinPerKg, targetWeight }, done, eaten, known, health, waiting] = [
+    const [w, { targetDeficit, proteinPerKg, targetWeight, language }, done, eaten, known, health, waiting] = [
       await week(), await settings(), await syncedIds(), await meals(from, "9999-12-31"), await repeatable(), await healthDays(),
       [...(await pending()), ...(await pendingWeights())],
     ];
@@ -567,7 +583,7 @@ function createStore(options = {}) {
     const left = await budget({ expenditure: w?.expenditure, weight, kcal: now.kcal, p: now.p });
     return {
       device, today: today(), from, week: w, weight, latestWeight: health.weight, waiting: waiting.length, targetDeficit, budget: left,
-      settings: { targetDeficit, proteinPerKg, targetWeight },
+      settings: { targetDeficit, proteinPerKg, targetWeight, language },
       meals: eaten.map((m) => ({ ...m, inHealth: m.health || done.has(m.id) })),
       days: health.days.filter((d) => d.d >= from && d.d <= today()),
       own: await ownExpenditure(), known, ideas: suggest(known, left),
@@ -588,8 +604,8 @@ function createStore(options = {}) {
   async function product(barcode) {
     const code = String(barcode ?? "").trim();
     if (!/^\d{8,14}$/.test(code)) return null;
-    const language = options.language || String(Device.language()).slice(0, 2);
-    const fields = `product_name,product_name_${language},brands,serving_quantity,nutriments`;
+    const local = (await settings().catch(() => ({}))).language || deviceLanguage();
+    const fields = `product_name,product_name_${local},brands,serving_quantity,nutriments`;
     const item = (await fetchJSON(`${FOOD_URL}${code}.json?fields=${fields}`))?.product;
     const n = item?.nutriments || {};
     const value = (x) => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -597,7 +613,7 @@ function createStore(options = {}) {
     const kcal = value(n["energy-kcal_100g"]) ?? (kj == null ? null : kj / 4.184);
     if (kcal == null) return null;
     const brand = String(item.brands || "").split(",")[0].trim();
-    const title = String(item[`product_name_${language}`] || item.product_name || "").trim();
+    const title = String(item[`product_name_${local}`] || item.product_name || "").trim();
     const name = title && brand && !title.toLowerCase().includes(brand.toLowerCase()) ? `${title} (${brand})` : title || brand || code;
     const grams = value(item.serving_quantity);
     return {
@@ -651,7 +667,13 @@ function createStore(options = {}) {
       const r = typeof request === "string" ? JSON.parse(request) : request || {};
       const reply = { ok: true };
       switch (r.op) {
-        case "add": reply.meal = await add(r.meal, { health: isTrue(r.health) }); break;
+        case "add": {
+          // "day" is the input of the shortcut: "ScriptPlate day 2026-12-17" logs at
+          // noon of that day. The shortcut leaves Apple Health to the sync then.
+          const day = /^ScriptPlate day (\d{4}-\d\d-\d\d)$/.exec(String(r.day ?? "").trim())?.[1];
+          reply.meal = await add(day ? { ...r.meal, t: `${day}T12:00:00` } : r.meal, { health: isTrue(r.health) });
+          break;
+        }
         case "barcode": {
           reply.product = await product(r.code);
           reply.found = reply.product ? "yes" : "no";
@@ -703,8 +725,8 @@ function createStore(options = {}) {
   }
 
   return {
-    device, root, today, clean: cleanFields, setup, add, logFavorite, update, remove, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
-    review, ownExpenditure, overview, settings, saveSettings, favorites, saveFavorite, removeFavorite, repeatable, suggest, choices, product, exportCSV, handle,
+    device, root, today, clean: cleanFields, setup, add, logFavorite, update, remove, restore, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
+    review, ownExpenditure, overview, settings, saveSettings, language, favorites, saveFavorite, removeFavorite, repeatable, suggest, choices, product, exportCSV, handle,
   };
 }
 // Shortcuts passes booleans as true, 1 or text, depending on how they were set

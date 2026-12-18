@@ -77,6 +77,27 @@ await test("changes and deletes meals of another device", async () => {
   await fails(phone.remove("m_unknown"), "unknown meal");
 });
 
+await test("undoes a deletion", async () => {
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
+  const a = await phone.add(curry, { health: true });
+  await phone.update(a.id, { kcal: 700 });
+  const { meal } = await mac.handle({ op: "delete", id: a.id });
+  equal((await phone.meals()).length, 0, "deleted");
+  await mac.restore(meal);
+  equal((await phone.meals()).map((m) => [m.id, m.name, m.kcal, m.health]), [[a.id, curry.name, 700, true]], "as before");
+  equal((await mac.restore(meal)).v, 4, "a second time changes nothing");
+});
+
+await test("logs a meal for an earlier day", async () => {
+  const phone = storeOn("iPhone");
+  const reply = await phone.handle({ op: "add", meal: bar, health: "no", day: "ScriptPlate day 2026-12-16" });
+  equal([reply.meal.t.slice(0, 16), reply.next], ["2026-12-16T12:00", "sync"], "noon, the sync copies it");
+  equal((await phone.handle({ op: "pending" })).meals.map((m) => m.local), ["2026-12-16 12:00"], "waiting");
+  for (const day of ["", undefined, "sync", "2026-12-16"]) {
+    equal((await phone.handle({ op: "add", meal: bar, day })).meal.t.slice(0, 10), "2026-12-18", `today: ${day}`);
+  }
+});
+
 await test("resolves simultaneous changes the same way on every device", async () => {
   const phone = storeOn("iPhone"), mac = storeOn("Mac");
   const meal = await phone.add(curry);
@@ -194,6 +215,19 @@ await test("calculates what is left for today", async () => {
   equal((await phone.budget({ ...values, kcal: null, p: null })).left, null, "log not readable");
 });
 
+await test("picks the language", async () => {
+  const on = (language) => createStore({ fm, documents: folder, device: "iPhone", now: () => new Date(time), language });
+  equal([await on("de").language(), await on("en").language(), await on("fr").language()], ["de", "en", "en"], "of the device");
+  await on("de").saveSettings({ language: "en" });
+  equal([await on("de").language(), await on("de").settings().then((s) => s.targetDeficit)], ["en", 500], "chosen in the app");
+  await on("en").saveSettings({ language: "de" });
+  equal(await on("en").language(), "de", "the other way round");
+  await on("en").saveSettings({ language: null });
+  equal(await on("en").language(), "en", "automatic again");
+  fm.writeString(file("settings.json"), "{");
+  equal(await on("de").language(), "de", "damaged settings");
+});
+
 await test("stores settings and favorites", async () => {
   const phone = storeOn("iPhone");
   await phone.setup();
@@ -202,7 +236,7 @@ await test("stores settings and favorites", async () => {
   equal((await phone.settings()).targetDeficit, 300, "setup keeps settings");
   await phone.saveSettings({ targetWeight: 75 });
   const { settings, weight } = await phone.overview();
-  equal([settings, weight], [{ targetDeficit: 300, proteinPerKg: 2, targetWeight: 75 }, 75], "goals for the app");
+  equal([settings, weight], [{ targetDeficit: 300, proteinPerKg: 2, targetWeight: 75, language: null }, 75], "goals for the app");
   const favorite = await phone.saveFavorite(await phone.add(bar));
   await phone.saveFavorite({ ...bar, kcal: 190 });
   equal((await phone.favorites()).map((f) => [f.id, f.kcal]), [[favorite.id, 190]], "same name replaces");
