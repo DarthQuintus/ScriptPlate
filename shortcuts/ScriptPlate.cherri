@@ -1,0 +1,728 @@
+/*
+ScriptPlate
+-----------
+The only shortcut of ScriptPlate. It connects the script ScriptPlate in
+Scriptable with Apple Health and Apple Intelligence. The input decides what it
+does:
+
+no input    Log a meal: by text, photo or both (an Apple Intelligence model
+            estimates calories and macros), by barcode (Open Food Facts), or
+            from your favorites and recent meals. You confirm, the values go to
+            Apple Health and one line goes to the ScriptPlate meal log. The menu
+            can also start the sync.
+
+"sync"      1. Copies entries that are only in the ScriptPlate log (meals from a
+               Mac, favorites and weights logged in the app) to Apple Health,
+               with their original time. Each one is marked right after it was
+               written, so a second run does not write it again.
+            2. Reads one value per day for the last 35 completed days from Apple
+               Health (energy, macros, weight), saved as health.json. Skipped if
+               it ran today already and only entries of today were waiting.
+
+a question  (starts with "ScriptPlate question") Passes it to Apple Intelligence
+            and returns the answer. The app uses it for "What should I eat?".
+
+Logging a meal continues with the slow sync only if the script asks for it: at
+the first meal of the day, or if entries are waiting.
+
+On a Mac there is no Apple Health. The meal only goes to the log, and the sync on
+the iPhone or iPad copies it later.
+
+Needs ScriptPlate.js in iCloud Drive/Scriptable, and on a Mac the app ScriptX
+instead of Scriptable.
+
+Build with build.py in this folder (runs Cherri, see docs/TECHNICAL.md):
+    python3 build.py "ScriptPlate.cherri"
+
+Cherri has no built-in Health and Scriptable actions, so they are declared below
+as custom actions with their raw Shortcuts parameters. The amounts refer to the
+named variables Calories, Fat, Carbs, Protein and Weight, the date filters to
+Start and End.
+*/
+
+#include 'actions/calendar'
+#include 'actions/math'
+#include 'actions/media'
+#include 'actions/shortcuts'
+#include 'actions/device'
+#include 'actions/documents'
+#include 'actions/text'
+
+#define name ScriptPlate
+#define color green
+#define glyph utensils
+#define inputs text
+
+/* ---------- Use Model: Apple Intelligence (Private Cloud Compute), output as Dictionary ---------- */
+
+action 'askllm' estimateNutrition(text prompt: 'WFLLMPrompt') {
+    "WFLLMModel": "Apple Intelligence Pro",
+    "WFGenerativeResultType": "Dictionary"
+}
+
+/* ---------- Log Health Sample (date left empty = now) ---------- */
+
+action 'health.quantity.log' logDietaryEnergy() {
+    "WFQuantitySampleType": "Dietary Calories",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "kcal", "Magnitude": {"Type": "Variable", "VariableName": "Calories"}}}
+}
+
+action 'health.quantity.log' logFat() {
+    "WFQuantitySampleType": "Total Fat",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "g", "Magnitude": {"Type": "Variable", "VariableName": "Fat"}}}
+}
+
+action 'health.quantity.log' logCarbs() {
+    "WFQuantitySampleType": "Carbohydrates",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "g", "Magnitude": {"Type": "Variable", "VariableName": "Carbs"}}}
+}
+
+action 'health.quantity.log' logProtein() {
+    "WFQuantitySampleType": "Protein",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "g", "Magnitude": {"Type": "Variable", "VariableName": "Protein"}}}
+}
+
+/* ---------- Scan QR or Barcode ---------- */
+
+action 'scanbarcode' scanCode(): text
+
+/* ---------- Scriptable: Run Script "ScriptPlate" with the variable Request ---------- */
+
+// Scriptable 1.8.5 also has a newer "Run Script" action (UnifiedRunScriptIntent).
+// Do not use it: the script starts, but args stays empty (tested on 2026-12-18).
+action 'dk.simonbs.Scriptable.ParameterizedRunScriptIntent' askStore(variable request: 'parameter'): dictionary {
+    "fileName": "ScriptPlate",
+    "runInApp": false,
+    "ShowWhenRun": false
+}
+
+/* ---------- ScriptX on a Mac: the same script, request and reply as text ---------- */
+
+action 'local.scriptx.mac.RunScriptIntent' askScriptX(text request: 'input') {
+    "script": "ScriptPlate",
+    "inApp": false,
+    "AppIntentDescriptor": {
+        "TeamIdentifier": "QP8MFKN22G",
+        "BundleIdentifier": "local.scriptx.mac",
+        "Name": "ScriptX",
+        "AppIntentIdentifier": "RunScriptIntent"
+    }
+}
+
+/* ---------- Use Model: Apple Intelligence (Private Cloud Compute), output as Text ---------- */
+
+action 'askllm' askModel(text prompt: 'WFLLMPrompt'): text {
+    "WFLLMModel": "Apple Intelligence Pro",
+    "WFGenerativeResultType": "Text"
+}
+
+/* ---------- Log Health Sample with a date ---------- */
+
+action 'health.quantity.log' logDietaryEnergyAt(variable date: 'WFQuantitySampleDate') {
+    "WFQuantitySampleType": "Dietary Calories",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "kcal", "Magnitude": {"Type": "Variable", "VariableName": "Calories"}}}
+}
+
+action 'health.quantity.log' logFatAt(variable date: 'WFQuantitySampleDate') {
+    "WFQuantitySampleType": "Total Fat",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "g", "Magnitude": {"Type": "Variable", "VariableName": "Fat"}}}
+}
+
+action 'health.quantity.log' logCarbsAt(variable date: 'WFQuantitySampleDate') {
+    "WFQuantitySampleType": "Carbohydrates",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "g", "Magnitude": {"Type": "Variable", "VariableName": "Carbs"}}}
+}
+
+action 'health.quantity.log' logProteinAt(variable date: 'WFQuantitySampleDate') {
+    "WFQuantitySampleType": "Protein",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "g", "Magnitude": {"Type": "Variable", "VariableName": "Protein"}}}
+}
+
+action 'health.quantity.log' logWeightAt(variable date: 'WFQuantitySampleDate') {
+    "WFQuantitySampleType": "Weight",
+    "WFQuantitySampleQuantity": {"WFSerializationType": "WFQuantityFieldValue",
+        "Value": {"Unit": "kg", "Magnitude": {"Type": "Variable", "VariableName": "Weight"}}}
+}
+
+/* ---------- Find Health Samples between Start and End, one value per day ---------- */
+/* Fill Missing is off: days without entries must not count as 0. */
+
+action 'filter.health.quantity' findRestingDays() {
+    "WFHKSampleFilteringUnit": "kcal",
+    "WFHKSampleFilteringGroupBy": "Day",
+    "WFHKSampleFilteringFillMissing": false,
+    "WFContentItemLimitEnabled": false,
+    "WFContentItemFilter": {
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": false,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": false, "Bounded": true,
+                 "Values": {"Enumeration": {"WFSerializationType": "WFStringSubstitutableState", "Value": "Resting Calories"}}},
+                {"Property": "Start Date", "Operator": 1003, "Removable": false, "Bounded": true,
+                 "Values": {"Unit": 16, "Number": 7,
+                            "Date": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "Start"}},
+                            "AnotherDate": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "End"}}}}
+            ]
+        }
+    }
+}
+
+action 'filter.health.quantity' findActiveDays() {
+    "WFHKSampleFilteringUnit": "kcal",
+    "WFHKSampleFilteringGroupBy": "Day",
+    "WFHKSampleFilteringFillMissing": false,
+    "WFContentItemLimitEnabled": false,
+    "WFContentItemFilter": {
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": false,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": false, "Bounded": true,
+                 "Values": {"Enumeration": {"WFSerializationType": "WFStringSubstitutableState", "Value": "Active Calories"}}},
+                {"Property": "Start Date", "Operator": 1003, "Removable": false, "Bounded": true,
+                 "Values": {"Unit": 16, "Number": 7,
+                            "Date": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "Start"}},
+                            "AnotherDate": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "End"}}}}
+            ]
+        }
+    }
+}
+
+action 'filter.health.quantity' findEnergyDays() {
+    "WFHKSampleFilteringUnit": "kcal",
+    "WFHKSampleFilteringGroupBy": "Day",
+    "WFHKSampleFilteringFillMissing": false,
+    "WFContentItemLimitEnabled": false,
+    "WFContentItemFilter": {
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": false,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": false, "Bounded": true,
+                 "Values": {"Enumeration": {"WFSerializationType": "WFStringSubstitutableState", "Value": "Dietary Calories"}}},
+                {"Property": "Start Date", "Operator": 1003, "Removable": false, "Bounded": true,
+                 "Values": {"Unit": 16, "Number": 7,
+                            "Date": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "Start"}},
+                            "AnotherDate": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "End"}}}}
+            ]
+        }
+    }
+}
+
+action 'filter.health.quantity' findProteinDays() {
+    "WFHKSampleFilteringUnit": "g",
+    "WFHKSampleFilteringGroupBy": "Day",
+    "WFHKSampleFilteringFillMissing": false,
+    "WFContentItemLimitEnabled": false,
+    "WFContentItemFilter": {
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": false,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": false, "Bounded": true,
+                 "Values": {"Enumeration": {"WFSerializationType": "WFStringSubstitutableState", "Value": "Protein"}}},
+                {"Property": "Start Date", "Operator": 1003, "Removable": false, "Bounded": true,
+                 "Values": {"Unit": 16, "Number": 7,
+                            "Date": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "Start"}},
+                            "AnotherDate": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "End"}}}}
+            ]
+        }
+    }
+}
+
+action 'filter.health.quantity' findFatDays() {
+    "WFHKSampleFilteringUnit": "g",
+    "WFHKSampleFilteringGroupBy": "Day",
+    "WFHKSampleFilteringFillMissing": false,
+    "WFContentItemLimitEnabled": false,
+    "WFContentItemFilter": {
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": false,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": false, "Bounded": true,
+                 "Values": {"Enumeration": {"WFSerializationType": "WFStringSubstitutableState", "Value": "Total Fat"}}},
+                {"Property": "Start Date", "Operator": 1003, "Removable": false, "Bounded": true,
+                 "Values": {"Unit": 16, "Number": 7,
+                            "Date": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "Start"}},
+                            "AnotherDate": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "End"}}}}
+            ]
+        }
+    }
+}
+
+action 'filter.health.quantity' findCarbsDays() {
+    "WFHKSampleFilteringUnit": "g",
+    "WFHKSampleFilteringGroupBy": "Day",
+    "WFHKSampleFilteringFillMissing": false,
+    "WFContentItemLimitEnabled": false,
+    "WFContentItemFilter": {
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": false,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": false, "Bounded": true,
+                 "Values": {"Enumeration": {"WFSerializationType": "WFStringSubstitutableState", "Value": "Carbohydrates"}}},
+                {"Property": "Start Date", "Operator": 1003, "Removable": false, "Bounded": true,
+                 "Values": {"Unit": 16, "Number": 7,
+                            "Date": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "Start"}},
+                            "AnotherDate": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "End"}}}}
+            ]
+        }
+    }
+}
+
+action 'filter.health.quantity' findWeightDays() {
+    "WFHKSampleFilteringUnit": "kg",
+    "WFHKSampleFilteringGroupBy": "Day",
+    "WFHKSampleFilteringFillMissing": false,
+    "WFContentItemLimitEnabled": false,
+    "WFContentItemFilter": {
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": false,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": false, "Bounded": true,
+                 "Values": {"Enumeration": {"WFSerializationType": "WFStringSubstitutableState", "Value": "Weight"}}},
+                {"Property": "Start Date", "Operator": 1003, "Removable": false, "Bounded": true,
+                 "Values": {"Unit": 16, "Number": 7,
+                            "Date": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "Start"}},
+                            "AnotherDate": {"WFSerializationType": "WFTextTokenAttachment", "Value": {"Type": "Variable", "VariableName": "End"}}}}
+            ]
+        }
+    }
+}
+
+/* ---------- Find Health Samples: latest weight ---------- */
+
+action 'filter.health.quantity' findLatestWeight() {
+    "WFHKSampleFilteringUnit": "kg",
+    "WFContentItemSortProperty": "Start Date",
+    "WFContentItemSortOrder": "Latest First",
+    "WFContentItemLimitEnabled": true,
+    "WFContentItemLimitNumber": 1,
+    "WFContentItemFilter": {
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": false,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": false, "Bounded": true,
+                 "Values": {"Enumeration": {"WFSerializationType": "WFStringSubstitutableState", "Value": "Weight"}}},
+                {"Property": "Start Date", "Operator": 1001, "Removable": false, "Bounded": true,
+                 "Values": {"Unit": 4, "Number": "99"}}
+            ]
+        }
+    }
+}
+
+/* ---------- Dates and values of the samples, one per line ---------- */
+
+action 'properties.health.quantity' getSampleDays(variable samples: 'WFInput') {
+    "WFContentItemPropertyName": "Start Date"
+}
+
+action 'properties.health.quantity' getSampleValues(variable samples: 'WFInput') {
+    "WFContentItemPropertyName": "Value"
+}
+
+// Text with the variables Days and Values: "2026-12-16 (one day per line)=1980 (one value per line)"
+// (build.py adds the curly brackets around the ranges, Cherri would read them as variables)
+action 'gettext' daysAndValues(): text {
+    "WFTextActionText": {
+        "WFSerializationType": "WFTextTokenString",
+        "Value": {
+            "string": "￼=￼",
+            "attachmentsByRange": {
+                "0, 1": {"Type": "Variable", "VariableName": "Days",
+                    "Aggrandizements": [{"Type": "WFDateFormatVariableAggrandizement", "WFDateFormatStyle": "Custom", "WFDateFormat": "yyyy-MM-dd"}]},
+                "2, 1": {"Type": "Variable", "VariableName": "Values"}
+            }
+        }
+    }
+}
+
+/* ======================================================================= */
+
+// Conditions need text, so replies are put into a text first ("{Reply}").
+@Mode = "meal"
+const InputText = "{ShortcutInput}"
+if InputText == "sync" {
+    @Mode = "sync"
+}
+if InputText contains "ScriptPlate question" {
+    const IdeasAnswer = askModel(InputText)
+    output("{IdeasAnswer}")
+}
+
+// iPhone and iPad use Scriptable and Apple Health, everything else is a Mac.
+const Model = getDeviceDetail("Device Model")
+const ModelName = "{Model}"
+@Mac = "yes"
+if ModelName == "iPhone" {
+    @Mac = "no"
+}
+if ModelName == "iPad" {
+    @Mac = "no"
+}
+
+// ---------- Log a meal ----------
+
+if @Mode == "meal" {
+    // 1. What did you eat?
+    @Description = ""
+    @Photo = ""
+    @Source = "ai"
+    @Factor = 1
+    @Portion = 1
+
+    menu "What did you eat?" {
+        item "Text":
+            @Description = prompt("Describe your meal")
+        item "Photo":
+            if @Mac == "yes" {
+                @Photo = selectFile()
+            } else {
+                @Photo = takePhoto()
+            }
+        item "Text + Photo":
+            if @Mac == "yes" {
+                @Photo = selectFile()
+            } else {
+                @Photo = takePhoto()
+            }
+            @Description = prompt("Describe your meal")
+        item "Barcode":
+            @Code = ""
+            if @Mac == "yes" {
+                @Code = prompt("Barcode number")
+            } else {
+                @Code = scanCode()
+            }
+            const ProductRequest = {"op": "barcode", "code": "{@Code}"}
+            @Reply = ""
+            if @Mac == "yes" {
+                const ProductReplyText = askScriptX("{ProductRequest}")
+                @Reply = getDictionary(ProductReplyText)
+            } else {
+                @Reply = askStore(ProductRequest)
+            }
+            const ProductReply = getDictionary(@Reply)
+            const ProductFound = getValue(ProductReply, "found")
+            const ProductState = "{ProductFound}"
+            if ProductState == "yes" {
+                // Values per 100 g
+                const ProductValue = getValue(ProductReply, "product")
+                const Product = getDictionary(ProductValue)
+                @Meal = Product
+                const ProductName = getValue(Product, "name")
+                const Serving = getValue(Product, "grams")
+                const Grams = prompt("How many grams? {ProductName}", "Number", "{Serving}")
+                @Factor = Grams / 100
+                @Parts = "{ProductName} {Grams} g"
+                @Source = "store"
+            } else {
+                @Description = prompt("Product not found. Describe your meal")
+            }
+        item "Favorite or recent":
+            const ChoicesRequest = {"op": "choices"}
+            @Reply = ""
+            if @Mac == "yes" {
+                const ChoicesReplyText = askScriptX("{ChoicesRequest}")
+                @Reply = getDictionary(ChoicesReplyText)
+            } else {
+                @Reply = askStore(ChoicesRequest)
+            }
+            const ChoicesReply = getDictionary(@Reply)
+            const ChoicesFound = getValue(ChoicesReply, "found")
+            const ChoicesState = "{ChoicesFound}"
+            if ChoicesState == "yes" {
+                const Labels = getValue(ChoicesReply, "labels")
+                const ChoicesValue = getValue(ChoicesReply, "choices")
+                const Choices = getDictionary(ChoicesValue)
+                const Label = chooseFromList(Labels, "Which meal?")
+                const ChoiceValue = getValue(Choices, "{Label}")
+                const Choice = getDictionary(ChoiceValue)
+                @Meal = Choice
+                @Parts = getValue(Choice, "parts")
+                @Source = "store"
+            } else {
+                @Description = prompt("No meals yet. Describe your meal")
+            }
+        item "Sync with Apple Health":
+            @Mode = "sync"
+    }
+}
+
+// (the menu may have switched to the sync)
+if @Mode == "meal" {
+    // 2. Get the values: from the model, or from the store (barcode, favorite).
+    if @Source == "ai" {
+        // The weekday tells the model the language of the device.
+        const Weekday = formatDate(CurrentDate, "Custom", "EEEE")
+        const Answer = estimateNutrition("Analyze this food input and return ONLY a JSON-formatted answer with the keys 'name', 'calories', 'calories_min', 'calories_max', 'fat', 'carbs', 'protein' and 'parts'.\n'name' is a short name of the meal (at most 5 words). 'parts' is one text with the ingredients and their estimated amounts, separated by semicolons. Write both in the language of the description, or without a description in the language of the word '{Weekday}'.\nAll other values must be plain numbers (calories in kcal, macros in grams) for the whole meal. 'calories_min' and 'calories_max' are the realistic range of your estimate.\nInput:\nDescription: {@Description}\nPhoto: {@Photo}")
+        @Name = getValue(Answer, "name")
+        @BaseCalories = getValue(Answer, "calories")
+        @BaseFat = getValue(Answer, "fat")
+        @BaseCarbs = getValue(Answer, "carbs")
+        @BaseProtein = getValue(Answer, "protein")
+        @Min = getValue(Answer, "calories_min")
+        @Max = getValue(Answer, "calories_max")
+        @Parts = getValue(Answer, "parts")
+        @Source = "ai:apple"
+        @Range = " ({@Min}–{@Max})"
+    } else {
+        const MealValues = getDictionary(@Meal)
+        @Name = getValue(MealValues, "name")
+        @BaseCalories = getValue(MealValues, "kcal")
+        @BaseFat = getValue(MealValues, "f")
+        @BaseCarbs = getValue(MealValues, "c")
+        @BaseProtein = getValue(MealValues, "p")
+        @Min = ""
+        @Max = ""
+        @Source = getValue(MealValues, "src")
+        @Range = ""
+    }
+
+    // 3. Confirm. Name and portion can be changed.
+    const RawCalories = @BaseCalories * @Factor
+    const ShownCalories = round(RawCalories)
+    const RawFat = @BaseFat * @Factor
+    const ShownFat = round(RawFat)
+    const RawCarbs = @BaseCarbs * @Factor
+    const ShownCarbs = round(RawCarbs)
+    const RawProtein = @BaseProtein * @Factor
+    const ShownProtein = round(RawProtein)
+    @Favorite = "no"
+
+    menu "{@Name}\n{ShownCalories} kcal{@Range}\n{ShownProtein} g protein\n{ShownFat} g fat\n{ShownCarbs} g carbs\nLog this meal?" {
+        item "Yes":
+            @Portion = 1
+        item "Half portion (× ½)":
+            @Portion = 0.5
+        item "Larger portion (× 1½)":
+            @Portion = 1.5
+        item "Double portion (× 2)":
+            @Portion = 2
+        item "Change name and portion":
+            @Name = prompt("Name of the meal", "Text", "{@Name}")
+            @Portion = prompt("Portion (1 = as estimated)", "Number", "1")
+        item "Yes, and save as favorite":
+            @Favorite = "yes"
+        item "No":
+            show("Logging cancelled.")
+            stop()
+    }
+
+    // 4. Log to Apple Health (not on a Mac).
+    @Total = @Factor * @Portion
+    @Calories = @BaseCalories * @Total
+    @Fat = @BaseFat * @Total
+    @Carbs = @BaseCarbs * @Total
+    @Protein = @BaseProtein * @Total
+    @Health = "no"
+    if @Mac == "no" {
+        logDietaryEnergy()
+        logFat()
+        logCarbs()
+        logProtein()
+        @Health = "yes"
+    }
+
+    // 5. Add the meal to the log. The store multiplies the values by "factor".
+    const LogRequest = {"op": "add", "health": "{@Health}", "favorite": "{@Favorite}", "meal": {"name": "{@Name}", "kcal": "{@BaseCalories}", "p": "{@BaseProtein}", "f": "{@BaseFat}", "c": "{@BaseCarbs}", "calories_min": "{@Min}", "calories_max": "{@Max}", "parts": "{@Parts}", "factor": "{@Total}", "portion": "{@Portion}", "src": "{@Source}"}}
+    @Reply = ""
+    if @Mac == "yes" {
+        const LogReplyText = askScriptX("{LogRequest}")
+        @Reply = getDictionary(LogReplyText)
+    } else {
+        @Reply = askStore(LogRequest)
+    }
+    const LogReply = getDictionary(@Reply)
+    const Next = getValue(LogReply, "next")
+    const NextStep = "{Next}"
+
+    // 6. First meal of the day: continue with the sync below.
+    if NextStep == "sync" {
+        if @Mac == "no" {
+            @Mode = "sync"
+        }
+    }
+    if !NextStep {
+        show("ScriptPlate did not answer. The meal may be missing in the ScriptPlate log (in Apple Health: {@Health}).")
+    }
+    if NextStep == "error" {
+        const LogError = getValue(LogReply, "error")
+        show("The meal is not in the ScriptPlate log (in Apple Health: {@Health}): {LogError}")
+    }
+}
+
+// ---------- Sync with Apple Health ----------
+
+if @Mode == "sync" {
+    if @Mac == "yes" {
+        show("A Mac has no Apple Health. Sync on your iPhone or iPad.")
+        stop()
+    }
+
+    // 7. Meals from the Mac and the app
+    const PendingRequest = {"op": "pending"}
+    const PendingReply = askStore(PendingRequest)
+    const PendingNext = getValue(PendingReply, "next")
+    const PendingState = "{PendingNext}"
+    if PendingState == "error" {
+        const PendingError = getValue(PendingReply, "error")
+        show("ScriptPlate: {PendingError}")
+        stop()
+    }
+    const Waiting = getValue(PendingReply, "meals")
+    // (none waiting: the loop does not run)
+    for Item in Waiting {
+        const LoggedMeal = getDictionary(@Item)
+        const Id = getValue(LoggedMeal, "id")
+        const Time = getValue(LoggedMeal, "t")
+        const Local = getValue(LoggedMeal, "local")
+        const TimeText = "{Time}"
+        const MealDate = getDates(TimeText)
+        // Stop instead of logging the meal at a wrong time
+        const Check = formatDate("{MealDate}", "Custom", "yyyy-MM-dd HH:mm")
+        const CheckText = "{Check}"
+        const LocalText = "{Local}"
+        if CheckText != LocalText {
+            show("ScriptPlate: the time {Time} was not understood ({CheckText}).")
+            stop()
+        }
+        @Calories = getValue(LoggedMeal, "kcal")
+        @Fat = getValue(LoggedMeal, "f")
+        @Carbs = getValue(LoggedMeal, "c")
+        @Protein = getValue(LoggedMeal, "p")
+        logDietaryEnergyAt(MealDate)
+        logFatAt(MealDate)
+        logCarbsAt(MealDate)
+        logProteinAt(MealDate)
+        const SyncedRequest = {"op": "synced", "id": "{Id}"}
+        const SyncedReply = askStore(SyncedRequest)
+        const SyncedNext = getValue(SyncedReply, "next")
+        const SyncedState = "{SyncedNext}"
+        if !SyncedState {
+            show("ScriptPlate did not answer. A meal is in Apple Health, but not marked as synced.")
+            stop()
+        }
+        if SyncedState == "error" {
+            show("ScriptPlate: a meal is in Apple Health, but could not be marked as synced. Do not sync again before this is fixed.")
+            stop()
+        }
+    }
+
+    // Weights from the app (an older ScriptPlate does not send any)
+    const WaitingWeights = getValue(PendingReply, "weights")
+    for WeightItem in WaitingWeights {
+        const Entry = getDictionary(@WeightItem)
+        const EntryId = getValue(Entry, "id")
+        const EntryTime = getValue(Entry, "t")
+        const EntryLocal = getValue(Entry, "local")
+        const EntryTimeText = "{EntryTime}"
+        const EntryDate = getDates(EntryTimeText)
+        const EntryCheck = formatDate("{EntryDate}", "Custom", "yyyy-MM-dd HH:mm")
+        const EntryCheckText = "{EntryCheck}"
+        const EntryLocalText = "{EntryLocal}"
+        if EntryCheckText != EntryLocalText {
+            show("ScriptPlate: the time {EntryTime} was not understood ({EntryCheckText}).")
+            stop()
+        }
+        @Weight = getValue(Entry, "kg")
+        logWeightAt(EntryDate)
+        const EntryRequest = {"op": "synced", "id": "{EntryId}"}
+        const EntryReply = askStore(EntryRequest)
+        const EntryNext = getValue(EntryReply, "next")
+        const EntryState = "{EntryNext}"
+        if !EntryState {
+            show("ScriptPlate did not answer. A weight is in Apple Health, but not marked as synced.")
+            stop()
+        }
+        if EntryState == "error" {
+            show("ScriptPlate: a weight is in Apple Health, but could not be marked as synced. Do not sync again before this is fixed.")
+            stop()
+        }
+    }
+
+    // Only entries of today: the averages of the completed days stay the same.
+    // (An older ScriptPlate does not send "quick", then the rest runs.)
+    const Quick = getValue(PendingReply, "quick")
+    const QuickState = "{Quick}"
+    if QuickState == "yes" {
+        stop()
+    }
+
+    // 8. Daily values of the last 35 completed days
+    const Now = currentDate()
+    @End = adjustDate(Now, "Get Start of Day")
+    @Start = adjustDate(@End, "Subtract", qty(35, "days"))
+
+    const RestingSamples = findRestingDays()
+    @Days = getSampleDays(RestingSamples)
+    @Values = getSampleValues(RestingSamples)
+    const RestingText = daysAndValues()
+
+    const ActiveSamples = findActiveDays()
+    @Days = getSampleDays(ActiveSamples)
+    @Values = getSampleValues(ActiveSamples)
+    const ActiveText = daysAndValues()
+
+    const EnergySamples = findEnergyDays()
+    @Days = getSampleDays(EnergySamples)
+    @Values = getSampleValues(EnergySamples)
+    const EnergyText = daysAndValues()
+
+    const ProteinSamples = findProteinDays()
+    @Days = getSampleDays(ProteinSamples)
+    @Values = getSampleValues(ProteinSamples)
+    const ProteinText = daysAndValues()
+
+    const FatSamples = findFatDays()
+    @Days = getSampleDays(FatSamples)
+    @Values = getSampleValues(FatSamples)
+    const FatText = daysAndValues()
+
+    const CarbsSamples = findCarbsDays()
+    @Days = getSampleDays(CarbsSamples)
+    @Values = getSampleValues(CarbsSamples)
+    const CarbsText = daysAndValues()
+
+    const WeightSamples = findWeightDays()
+    @Days = getSampleDays(WeightSamples)
+    @Values = getSampleValues(WeightSamples)
+    const WeightText = daysAndValues()
+
+    const LatestSample = findLatestWeight()
+    const LatestWeight = getSampleValues(LatestSample)
+
+    // 9. Save
+    const HealthRequest = {"op": "health", "rest": "{RestingText}", "active": "{ActiveText}", "kcal": "{EnergyText}", "p": "{ProteinText}", "f": "{FatText}", "c": "{CarbsText}", "weight": "{WeightText}", "latestWeight": "{LatestWeight}"}
+    const HealthReply = askStore(HealthRequest)
+    const HealthNext = getValue(HealthReply, "next")
+    const HealthState = "{HealthNext}"
+    if !HealthState {
+        show("ScriptPlate did not answer.")
+    }
+    if HealthState == "error" {
+        const HealthError = getValue(HealthReply, "error")
+        show("ScriptPlate: {HealthError}")
+    }
+}

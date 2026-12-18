@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Build and sign a shortcut from its Cherri source.
+"""Build and sign the shortcut from its Cherri source.
 
-    python3 build.py "Plate Sync.cherri"
+    python3 build.py ScriptPlate.cherri
 
 Steps:
 1. Compile with Cherri (unsigned).

@@ -1,10 +1,11 @@
-// ScriptPlate – shared data store for the app, the widget and the shortcuts
-// https://github.com/DarthQuintus/ScriptPlate
+// Data store for the app, the widget and the shortcuts.
+// build.py puts it into ScriptPlate.js, the tests load this file directly.
 //
 // Files in iCloud Drive/Scriptable/ScriptPlate:
 //   meals/2026-12/2026-12-18.iPhone.jsonl   meal log, one file per day and device
-//   health.json      daily values from Apple Health (written by the sync shortcut)
-//   sync.json        {"ids": [...]}: meals the sync has copied to Apple Health
+//   weights/2026-12.iPhone.jsonl            weights entered in the app, one file per month and device
+//   health.json      daily values from Apple Health (written by the sync)
+//   sync.iPhone.json {"ids": [...]}: meals and weights this device has copied to Apple Health
 //   favorites.json   [{id, name, kcal, p, f, c, parts}]
 //   settings.json    goals, see DEFAULT_SETTINGS
 //
@@ -12,19 +13,20 @@
 // version "v", a deletion is a line with "deleted": true. Every device writes
 // only its own files, so iCloud never has to merge two versions of one file.
 //
-// Use from a script:
-//   const store = importModule("ScriptPlate-Store").createStore();
+// Use in the code:
+//   const store = createStore();
 //   const meal = await store.add({ name: "Muesli", kcal: 420, p: 32, f: 9, c: 54 });
 //
 // Use from a shortcut: "Run Script" with a dictionary as input, e.g.
 //   {"op": "add", "meal": {...}, "health": true}
 // The reply is a dictionary with "ok", "runSync" and the result (see handle()).
-//
-// MIT License – Copyright (c) 2026 Anton Angierski
 
 const FOLDER = "ScriptPlate";
 const HISTORY_DAYS = 35;          // how far back edits and unsynced meals are searched
 const RECENT_DAYS = 7;            // meals offered again next to the favorites
+const APP_DAYS = 30;              // days shown in the app
+const TAKEOVER_MIN = 10;          // minutes until one device copies what the other one has logged
+const KCAL_PER_KG = 7700;         // energy of 1 kg of body fat
 const FOOD_URL = "https://world.openfoodfacts.org/api/v2/product/";
 
 const DEFAULT_SETTINGS = {
@@ -96,6 +98,7 @@ function cleanFields(input) {
   try {
     if (range.length === 2) out.range = range.map((x) => tenth(rawNumber(x, "range") * factor)).sort((a, b) => a - b);
   } catch (e) { /* no range */ }
+  if (input.range === null) out.range = undefined;  // remove it, e.g. after typing in other calories
   if (input.portion != null && input.portion !== "") out.portion = rawNumber(input.portion, "portion");  // already included in the values
   if (input.src) out.src = String(input.src);
   return out;
@@ -114,6 +117,19 @@ function sum(meals) {
 function average(days, key) {
   const values = days.map((d) => d[key]).filter((v) => typeof v === "number");
   return values.length ? tenth(values.reduce((a, b) => a + b, 0) / values.length) : null;
+}
+
+// Straight line through the points [x, y]: slope and its standard error
+function trend(points) {
+  const n = points.length;
+  const mx = points.reduce((a, [x]) => a + x, 0) / n, my = points.reduce((a, [, y]) => a + y, 0) / n;
+  const sxx = points.reduce((a, [x]) => a + (x - mx) ** 2, 0);
+  const slope = points.reduce((a, [x, y]) => a + (x - mx) * (y - my), 0) / sxx;
+  const rest = points.reduce((a, [x, y]) => a + (y - my - slope * (x - mx)) ** 2, 0);
+  return { slope, error: n > 2 ? Math.sqrt(rest / (n - 2) / sxx) : null };
+}
+function daysBetween(a, b) {
+  return Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 }
 
 // ---------- Merge ----------
@@ -272,13 +288,48 @@ function createStore(options = {}) {
     return old;
   }
 
+  // ----- Weights -----
+  // Entered in the app and copied to Apple Health by the sync, like meals from the Mac
+  async function addWeight(kg, t) {
+    const weight = { id: newId("w_"), t: timestamp(t, clock()), kg: tenth(rawNumber(kg, "weight")), dev: device };
+    if (weight.kg < 20 || weight.kg > 400) throw new Error(`Invalid value for weight: ${kg}`);
+    const folder = at("weights"), name = `${weight.t.slice(0, 7)}.${device}.jsonl`;
+    const text = (await read(folder, name)) || "";
+    fm.createDirectory(folder, true);
+    fm.writeString(fm.joinPath(folder, name), text + JSON.stringify(weight) + "\n");
+    return weight;
+  }
+  async function loggedWeights() {
+    const from = shiftDay(today(), -HISTORY_DAYS), folder = at("weights"), all = [];
+    for (const name of list(folder)) {
+      if (name.endsWith(".jsonl") && name.slice(0, 7) >= from.slice(0, 7)) all.push(...parseLines(await read(folder, name)));
+    }
+    return all.filter((w) => w.t.slice(0, 10) >= from).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+  }
+  async function pendingWeights() {
+    const done = await syncedIds();
+    return (await loggedWeights()).filter((w) => !done.has(w.id) && isMine(w));
+  }
+
   // ----- Totals -----
   async function totals(from = today(), to = from) {
     return sum(await meals(from, to));
   }
   async function healthDays() {
     const health = await readJSON("health.json");
-    return { updated: health?.updated || null, weight: health?.weight ?? null, days: health?.days || [] };
+    const updated = health?.updated || null, days = [...(health?.days || [])];
+    let weight = health?.weight ?? null;
+    // Weights the last sync has not read from Health yet. Later only Health
+    // counts, so a wrong weight can be deleted there.
+    const done = await syncedIds();
+    for (const w of await loggedWeights()) {
+      if (done.has(w.id) && updated && Date.parse(w.t) <= Date.parse(updated)) continue;
+      const d = w.t.slice(0, 10), index = days.findIndex((x) => x.d === d);
+      if (index < 0) days.push({ d, weight: w.kg });
+      else days[index] = { ...days[index], weight: w.kg };
+      weight = w.kg;
+    }
+    return { updated, weight, days: days.sort((a, b) => (a.d < b.d ? -1 : 1)) };
   }
   // Averages of the last 7 completed days in health.json. Days without a value
   // are left out instead of counting as 0. If the sync has not run today, this
@@ -315,28 +366,66 @@ function createStore(options = {}) {
     };
   }
 
+  // Expenditure calculated from what you ate and how your weight changed, to
+  // compare with the estimate of the watch. Needs weights over three weeks and
+  // a log without big gaps; "ready" is false until then.
+  async function ownExpenditure() {
+    const days = (await healthDays()).days.filter((d) => d.d < today());
+    const weights = days.filter((d) => typeof d.weight === "number").sort((a, b) => (a.d < b.d ? -1 : 1));
+    const first = weights[0]?.d, last = weights[weights.length - 1]?.d;
+    const span = weights.length ? daysBetween(first, last) : 0;
+    const between = days.filter((d) => d.d >= first && d.d < last);
+    const logged = between.filter((d) => typeof d.kcal === "number").length;
+    const result = { ready: span >= 21 && weights.length >= 8 && logged >= span * 0.8, weights: weights.length, span, logged };
+    if (weights.length < 2) return result;
+    const { slope, error } = trend(weights.map((d) => [daysBetween(first, d.d), d.weight]));
+    result.perWeek = Math.round(slope * 700) / 100;  // kg
+    if (!result.ready) return result;
+    const rest = average(between, "rest");
+    result.kcal = Math.round(average(between, "kcal") - slope * KCAL_PER_KG);
+    result.error = Math.round(2 * error * KCAL_PER_KG);  // about 95 %
+    result.watch = rest == null ? null : Math.round(rest + (average(between, "active") || 0));
+    return result;
+  }
+
   // ----- Sync -----
   // Meals that still have to be copied to Apple Health (e.g. from the Mac)
+  // Each device writes its own list. Version 1 had only one file, "sync.json".
+  async function syncedIds() {
+    const ids = new Set();
+    for (const name of list(root)) {
+      if (/^sync(\.\w+)?\.json$/.test(name)) for (const id of (await readJSON(name))?.ids || []) ids.add(id);
+    }
+    return ids;
+  }
+  // iPhone and iPad copy their own entries and those of a Mac at once. Entries
+  // of each other have to wait: the other device is probably copying them now.
+  function isMine(x) {
+    return device === "Mac" || x.dev === device || x.dev === "Mac" ||
+      clock() - Date.parse(x.changed || x.t) > TAKEOVER_MIN * 60000;
+  }
   async function pending() {
-    const done = new Set((await readJSON("sync.json"))?.ids || []);
+    const done = await syncedIds();
     const recent = await meals(shiftDay(today(), -HISTORY_DAYS), "9999-12-31");
-    return recent.filter((m) => !m.health && !done.has(m.id));
+    return recent.filter((m) => !m.health && !done.has(m.id) && isMine(m));
   }
   async function markSynced(id) {
     if (!id) throw new Error("The id of the synced meal is missing");
-    const ids = new Set((await readJSON("sync.json"))?.ids || []);
+    const name = `sync.${device}.json`;
+    const ids = new Set((await readJSON(name))?.ids || []);
     ids.add(id);
-    writeJSON("sync.json", { ids: [...ids].slice(-1000) });
+    writeJSON(name, { ids: [...ids].slice(-1000) });
   }
   async function syncedToday() {
     // A damaged file counts as "not synced", the next sync replaces it
-    const updated = await readJSON("health.json").then((h) => String(h?.updated), () => "");
-    return updated.slice(0, 10) === today();
+    const health = await readJSON("health.json").catch(() => null);
+    // The iPad can lag behind, so the iPhone reads the values again after it
+    if (device === "iPhone" && health?.dev === "iPad") return false;
+    return String(health?.updated).slice(0, 10) === today();
   }
-  // true if the daily sync has not run today or meals are waiting for it.
-  // The answer does not depend on the device; the shortcut checks for an iPhone.
+  // true if the daily sync has not run today or meals or weights are waiting for it.
   async function runSync() {
-    return !(await syncedToday()) || (await pending()).length > 0;
+    return !(await syncedToday()) || (await pending()).length > 0 || (await pendingWeights()).length > 0;
   }
   // Saves the daily values the sync has read from Health. Each input is a text
   // with one day per line, "=", and one value per line in the same order:
@@ -357,9 +446,17 @@ function createStore(options = {}) {
     }
     // Keep the old values if Health could not be read
     if (![...days.values()].some((d) => d.rest || d.active)) throw new Error("Apple Health returned no energy data");
+    // Health on the iPad can be incomplete, so keep higher values of the iPhone
+    if (device === "iPad") {
+      for (const old of (await readJSON("health.json").catch(() => null))?.days || []) {
+        const day = days.get(old.d);
+        if (!day) continue;
+        for (const field of ["rest", "active"]) if (old[field] > (day[field] || 0)) day[field] = old[field];
+      }
+    }
     const weight = input.latestWeight == null || input.latestWeight === "" ? null : tenth(rawNumber(input.latestWeight, "weight"));
     writeJSON("health.json", {
-      updated: isoLocal(clock()), weight, days: [...days.values()].sort((a, b) => (a.d < b.d ? -1 : 1)),
+      updated: isoLocal(clock()), dev: device, weight, days: [...days.values()].sort((a, b) => (a.d < b.d ? -1 : 1)),
     });
   }
 
@@ -392,24 +489,56 @@ function createStore(options = {}) {
     if (!all.some((x) => x.id === id)) throw new Error(`Favorite not found: ${id}`);
     writeJSON("favorites.json", all.filter((x) => x.id !== id));
   }
-  // Favorites first, then the meals of the last days, without duplicates.
-  // Labels have no dots: Shortcuts would read "a.b" as key "b" inside of "a".
-  async function choices() {
+  // Favorites first, then the meals of the last days, without duplicates
+  async function repeatable() {
     const recent = (await meals(shiftDay(today(), -RECENT_DAYS), today())).reverse().filter((m) => m.name);
     const all = [
-      ...(await favorites()).map((x) => ({ ...x, src: "favorite:" + x.id, star: "★ " })),
-      ...recent.map((m) => ({ ...m, src: "again:" + m.id, star: "" })),
+      ...(await favorites()).map((x) => ({ ...x, src: "favorite:" + x.id, favorite: x.id })),
+      ...recent.map((m) => ({ ...m, src: "again:" + m.id, favorite: null })),
     ];
-    const names = new Set(), labels = [], byLabel = {};
-    for (const { name, kcal, p, f, c, parts, src, star } of all) {
-      if (names.has(name)) continue;
-      names.add(name);
-      const label = `${star}${name} · ${Math.round(kcal)} kcal`.replace(/\./g, " ");
+    const names = new Set();
+    return all.filter(({ name }) => !names.has(name) && names.add(name))
+      .map(({ name, kcal, p, f, c, parts, src, favorite }) => ({ name, kcal, p, f, c, parts: parts || [], src, favorite }));
+  }
+  // The same for the list in the shortcut.
+  // Labels have no dots: Shortcuts would read "a.b" as key "b" inside of "a".
+  async function choices() {
+    const labels = [], byLabel = {};
+    for (const { favorite, parts, ...meal } of await repeatable()) {
+      const label = `${favorite ? "★ " : ""}${meal.name} · ${Math.round(meal.kcal)} kcal`.replace(/\./g, " ");
       if (byLabel[label]) continue;
       labels.push(label);
-      byLabel[label] = { name, kcal, p, f, c, parts: (parts || []).join("; "), src };
+      byLabel[label] = { ...meal, parts: parts.join("; ") };
     }
     return { labels, choices: byLabel };
+  }
+  // Up to three known meals that fit into what is left for today, whole or as a
+  // half portion. The ones that add most to the missing protein come first.
+  function suggest(list, { left, proteinLeft }) {
+    if (left == null || left <= 0) return [];
+    const protein = (x) => (proteinLeft == null ? x.p * x.portion : Math.min(x.p * x.portion, Math.max(proteinLeft, 0)));
+    return list
+      .map((x) => ({ ...x, portion: x.kcal <= left ? 1 : 0.5 }))
+      .filter((x) => x.kcal > 0 && x.kcal * x.portion <= left)
+      .sort((a, b) => protein(b) - protein(a) || b.kcal * b.portion - a.kcal * a.portion)
+      .slice(0, 3);
+  }
+  // Everything the app shows
+  async function overview() {
+    const from = shiftDay(today(), -APP_DAYS);
+    const [w, { targetDeficit, targetWeight }, done, eaten, known, health, waiting] = [
+      await week(), await settings(), await syncedIds(), await meals(from, "9999-12-31"), await repeatable(), await healthDays(),
+      [...(await pending()), ...(await pendingWeights())],
+    ];
+    const weight = targetWeight ?? health.weight ?? w?.weight ?? null;
+    const now = sum(eaten.filter((m) => m.t.slice(0, 10) === today()));
+    const left = await budget({ expenditure: w?.expenditure, weight, kcal: now.kcal, p: now.p });
+    return {
+      device, today: today(), from, week: w, weight, latestWeight: health.weight, waiting: waiting.length, targetDeficit, budget: left,
+      meals: eaten.map((m) => ({ ...m, inHealth: m.health || done.has(m.id) })),
+      days: health.days.filter((d) => d.d >= from && d.d <= today()),
+      own: await ownExpenditure(), known, ideas: suggest(known, left),
+    };
   }
   // Creates the folder and the two files if they are missing
   async function setup() {
@@ -442,22 +571,6 @@ function createStore(options = {}) {
       name, kcal: tenth(kcal), p: value(n.proteins_100g) ?? 0, f: value(n.fat_100g) ?? 0, c: value(n.carbohydrates_100g) ?? 0,
       grams: grams > 0 ? grams : 100, src: "barcode:" + code,
     };
-  }
-
-  // ----- Old widget -----
-  // Widgets before version 2 get their numbers from kcal.json, and the current
-  // one falls back to it: the averages from the last sync and today's totals from the log. Before the
-  // first sync of the day nothing is written, so the file keeps its old date.
-  async function writeOldWidget() {
-    if (!(await syncedToday())) return;
-    const w = await week(), t = await totals();
-    const data = {
-      Expenditure: w.expenditure, Active: w.active, Intake: w.kcal, Protein: w.p, Fat: w.f, Carbs: w.c,
-      TodayIntake: t.kcal, TodayProtein: t.p, TodayFat: t.f, TodayCarbs: t.c,
-    };
-    for (const key of Object.keys(data)) data[key] = data[key] == null ? undefined : Math.round(data[key]);
-    if (w.weight != null) data.Weight = w.weight;
-    fm.writeString(fm.joinPath(documents, "kcal.json"), JSON.stringify(data));
   }
 
   // ----- CSV -----
@@ -520,11 +633,19 @@ function createStore(options = {}) {
         case "delete": reply.meal = await remove(r.id); break;
         case "day": reply.meals = await meals(r.day || today()); reply.totals = sum(reply.meals); break;
         case "week": reply.week = await week(); break;
-        case "pending":
+        case "weight": reply.weight = await addWeight(r.kg, r.t); break;
+        case "pending": {
           // "local" lets the shortcut check that it understood the time correctly
-          reply.meals = (await pending()).map((m) => ({ ...m, local: isoLocal(new Date(m.t)).slice(0, 16).replace("T", " ") }));
+          const withLocal = (m) => ({ ...m, local: isoLocal(new Date(m.t)).slice(0, 16).replace("T", " ") });
+          reply.meals = (await pending()).map(withLocal);
+          reply.weights = (await pendingWeights()).map(withLocal);
           reply.count = reply.meals.length;
+          // "yes": only entries of today are waiting and the daily values are from
+          // today, so the shortcut can stop after copying them
+          const waiting = [...reply.meals, ...reply.weights];
+          reply.quick = waiting.length && (await syncedToday()) && waiting.every((m) => m.local.slice(0, 10) >= today()) ? "yes" : "no";
           break;
+        }
         case "synced": await markSynced(r.id); break;
         case "health": await saveHealth(r); break;
         case "favorites": reply.favorites = await favorites(); break;
@@ -536,7 +657,6 @@ function createStore(options = {}) {
       // (the meal would be logged twice on the next try)
       try {
         if (r.op === "add" && isTrue(r.favorite)) await saveFavorite(reply.meal);
-        if (["add", "update", "delete", "health"].includes(r.op)) await writeOldWidget();
         reply.runSync = await runSync();
       } catch (e) {
         reply.runSync = reply.runSync || false;
@@ -550,8 +670,8 @@ function createStore(options = {}) {
   }
 
   return {
-    device, root, setup, add, update, remove, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
-    settings, saveSettings, favorites, saveFavorite, removeFavorite, choices, product, exportCSV, handle,
+    device, root, setup, add, update, remove, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
+    ownExpenditure, overview, settings, saveSettings, favorites, saveFavorite, removeFavorite, repeatable, suggest, choices, product, exportCSV, handle,
   };
 }
 // Shortcuts passes booleans as true, 1 or text, depending on how they were set
@@ -559,39 +679,4 @@ function isTrue(value) {
   return value === true || value === 1 || ["true", "yes", "1"].includes(String(value).toLowerCase());
 }
 
-module.exports = { createStore, DEFAULT_SETTINGS, dayOf, shiftDay };
-
-// ---------- Run directly ----------
-// From a shortcut: answer the request. In the app: create the folder and show
-// the status.
-
-// The Scriptable actions pass the dictionary in different ways (as an object or
-// as text), so look for the first input with an "op".
-function findRequest() {
-  const inputs = [args.shortcutParameter, ...(args.plainTexts || []), ...(args.all || [])];
-  for (const input of inputs) {
-    let value = input;
-    if (typeof value === "string") {
-      try { value = JSON.parse(value); } catch (e) { continue; }
-    }
-    if (value && value.op) return value;
-  }
-  return null;
-}
-async function main(request) {
-  const store = createStore();
-  if (request || !config.runsInApp) {
-    const reply = await store.handle(request);
-    Script.setShortcutOutput(reply);
-    return reply;
-  }
-  console.log(`Folder: ${await store.setup()}`);
-  console.log(JSON.stringify({ device: store.device, today: await store.totals(), runSync: await store.runSync() }, null, 2));
-}
-// Another script that loads this file with importModule has its own name and no
-// request. "return" makes Scriptable wait for the result; a top-level await is
-// not possible in a file that is also loaded as a module.
-const startRequest = findRequest();
-if (startRequest || !Script.name() || Script.name() === "ScriptPlate-Store") {
-  return main(startRequest).finally(() => Script.complete());
-}
+module.exports = { createStore, shiftDay };

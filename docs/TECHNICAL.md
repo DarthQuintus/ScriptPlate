@@ -1,16 +1,29 @@
 # Technical details
 
-This page explains how the ScriptPlate widget works internally. For installation, see the [README](../README.md).
+This page explains how ScriptPlate works internally. For installation, see the [README](../README.md).
 
 ## Architecture
 
-Scriptable cannot access Apple Health. So an **Apple Shortcut** reads the data and passes it to the script `ScriptPlate-Store`, which saves it as `health.json`. Meals go straight to a log with one file per day and device. The **widget script** loads the store as a module and combines both.
+Scriptable cannot access Apple Health. So an **Apple Shortcut** reads the data and passes it to the script `ScriptPlate`, which saves it as `health.json`. Meals go straight to a log with one file per day and device. App and widget combine both.
 
 ```
-Apple Health ◀─▶ Plate Sync ◀─▶ ScriptPlate-Store ──▶ health.json ───────┐
-                                                                         ├──▶ Scriptable widget
-Nutrition Tracking (iPhone, iPad, Mac) ─▶ ScriptPlate-Store ──▶ meal log ┘
+Apple Health ◀─▶ sync ◀─▶ ScriptPlate.js ──▶ health.json ──────┐
+                                                               ├──▶ app and widget
+Log a meal (iPhone, iPad, Mac) ─▶ ScriptPlate.js ──▶ meal log ─┘
 ```
+
+### One script, built from four files
+
+Only `ScriptPlate.js` is installed. It looks at how it was started: as a widget, from a shortcut (a request with `op`), or in Scriptable, which opens the app. [`build.py`](../build.py) puts it together:
+
+| Source | Content |
+|---|---|
+| [`src/main.js`](../src/main.js) | settings, start, frame for the other files |
+| [`src/store.js`](../src/store.js) | reads and writes all files, calculates the totals |
+| [`src/widget.js`](../src/widget.js) | widget |
+| [`src/app.js`](../src/app.js) | app |
+
+After a change in `src`, run `python3 build.py`.
 
 ## What the widget shows
 
@@ -24,7 +37,7 @@ Nutrition Tracking (iPhone, iPad, Mac) ─▶ ScriptPlate-Store ──▶ meal l
 ### Left for today
 
 - Calories: average expenditure of the last 7 days − `targetDeficit` − eaten today
-- Protein: `proteinPerKg` × weight − eaten today. The weight is `TARGET_WEIGHT_KG` in the widget script, else `targetWeight` in `settings.json`, else the latest weight from Apple Health. The ratings in g/kg use the same weight. `P ✓` means that the goal is reached.
+- Protein: `proteinPerKg` × weight − eaten today. The weight is `targetWeight` in `settings.json` or else the latest weight from Apple Health or the app. The ratings in g/kg use the same weight. `P ✓` means that the goal is reached.
 
 The line is left out if the expenditure, today's meals or `settings.json` cannot be read. The calculation is in the store (`budget`).
 
@@ -56,19 +69,35 @@ Background:
 
 The widget only gives guidance and is not a substitute for professional nutrition advice.
 
-## The "Plate Sync" shortcut
+## The shortcut
 
-Source: [`shortcuts/Plate Sync.cherri`](../shortcuts/Plate%20Sync.cherri). It needs no AI and runs on the iPhone only: Health data on an iPad can lag behind, and a Mac has none. On other devices it stops right away.
+Source: [`shortcuts/ScriptPlate.cherri`](../shortcuts/ScriptPlate.cherri). There is only one, its input decides what it does:
 
-### 1. Meals from the Mac
+| Input | Part |
+|---|---|
+| none | [log a meal](#logging-a-meal), the menu can also start the sync |
+| `sync` | [sync with Apple Health](#the-sync) |
+| text with `ScriptPlate question` | passes it to Apple Intelligence (`Use Model`, Private Cloud Compute) and returns the answer as text |
 
-Meals logged on a Mac are only in the ScriptPlate log. The shortcut asks the store for them (`pending`) and for each meal
+## The sync
+
+It needs no AI and runs on iPhone and iPad. A Mac has no Apple Health, there it stops right away.
+
+### 1. Meals from the Mac and the app
+
+Meals logged on a Mac or as a favorite in the app are only in the ScriptPlate log. The shortcut asks the store for them (`pending`) and for each meal
 
 1. turns its time into a date and compares it with the local time from the store. If they differ, it stops instead of logging the meal at a wrong time,
 2. writes four `Log Health Sample` actions with that date,
-3. marks the meal as synced (`synced`, stored in `sync.json`).
+3. marks the meal as synced (`synced`, stored in `sync.iPhone.json` or `sync.iPad.json`).
 
 Each meal is marked right after it was written, so a second run finds nothing left to do. If the shortcut is interrupted between steps 2 and 3, that one meal is written again at the next run. Changing or deleting a meal in the log later does not change Apple Health.
+
+iPhone and iPad copy their own entries and those of a Mac right away. Entries of each other are only taken over after 10 minutes, because the other device is probably copying them itself. One gap remains: if both devices sync at nearly the same time, before iCloud has copied the list of the other one, a meal from the Mac can be written twice.
+
+Weights entered in the app (`weights` in the reply) are copied the same way, with one `Log Health Sample` action each.
+
+If the daily values are from today and only entries of today were waiting (`quick` in the reply), the shortcut stops here: the averages of the completed days stay the same.
 
 ### 2. Daily values from Apple Health
 
@@ -87,53 +116,19 @@ One `Find Health Samples` action per type with the same settings:
 
 The store (`health`) checks the data and writes `health.json`. If dates and values do not match, or if there is no energy data at all, it keeps the old file and the shortcut shows the reason.
 
-### 3. `kcal.json`, the older format
-
-The widget reads `health.json` and the log. It only uses `kcal.json` if `ScriptPlate-Store` or `health.json` is missing. The store still writes the file after each sync and each logged meal, so widgets before version 2 keep working:
-
-| Key | Content |
-|---|---|
-| `Expenditure` | 7-day average of resting + active energy (kcal) |
-| `Active` | 7-day average of active energy (kcal) |
-| `Intake` | 7-day average of dietary energy (kcal) |
-| `Protein`, `Fat`, `Carbs` | 7-day averages (g) |
-| `Weight` | latest weight (kg) |
-| `TodayIntake` | today's dietary energy from the meal log (kcal) |
-| `TodayProtein`, `TodayFat`, `TodayCarbs` | today's macros from the meal log (g) |
-
-Today's values come from the ScriptPlate log, not from Apple Health. Food logged with another app appears in the averages from the next day on.
-
-The widget also accepts the German keys `Bedarf`, `Aktiv`, `Aufnahme`, `Fett`, `Kohlenhydrate`, `Gewicht`, `HeuteAufnahme`, `HeuteProtein`, `HeuteFett` and `HeuteKohlenhydrate`.
-
-Example of a resulting `kcal.json`:
-
-```json
-{
-  "Expenditure": 1828,
-  "Active": 323,
-  "Intake": 1221,
-  "Protein": 58,
-  "Fat": 52,
-  "Carbs": 126,
-  "Weight": 80,
-  "TodayIntake": 640,
-  "TodayProtein": 35,
-  "TodayFat": 22,
-  "TodayCarbs": 70
-}
-```
+Health data on an iPad can lag behind. So the iPad never lowers the expenditure of a day that is already in `health.json`, and the iPhone reads the values again at its next meal if the last sync of the day came from the iPad.
 
 ## Updating
 
-- **Automatically**: [Nutrition Tracking](#the-nutrition-tracking-shortcut) runs Plate Sync at the first meal of the day and when meals from a Mac are waiting. Other meals only change today's totals. If you log food with another app, an automation with the trigger *App › Is Closed* (for that app) runs it. Health data cannot be read while the iPhone is locked, so automations based only on time of day are unreliable.
+- **Automatically**: [Logging a meal](#logging-a-meal) continues with the sync at the first meal of the day and when meals from a Mac are waiting. Other meals only change today's totals. If you log food with another app, an automation with the trigger *App › Is Closed* (for that app) can run the shortcut with the input `sync`. Health data cannot be read while the iPhone is locked, so automations based only on time of day are unreliable.
 - **Tapping the widget** opens Scriptable and loads the latest files from iCloud. It does not run the shortcut – the averages only cover completed days, and today's totals come from the log.
 - The widget asks iOS for an update every 15 minutes. When it is actually redrawn is up to iOS (often less frequently on an iPad). On other devices, the widget also depends on how quickly iCloud Drive syncs the files. This also applies to a meal logged on a Mac: it appears on the iPhone after iCloud has copied the log and iOS redraws the widget, without a sync with Apple Health.
 
 Because only completed days are counted, the averages change once a day (the first time the shortcut runs after midnight), or when you add entries for a past day.
 
-## The "Nutrition Tracking" shortcut
+## Logging a meal
 
-Source: [`shortcuts/Nutrition Tracking.cherri`](../shortcuts/Nutrition%20Tracking.cherri). It needs [`ScriptPlate-Store.js`](../ScriptPlate-Store.js) in Scriptable and, for estimates, a device with Apple Intelligence (`Use Model` action).
+It needs [`ScriptPlate.js`](../ScriptPlate.js) in Scriptable and, for estimates, a device with Apple Intelligence (`Use Model` action).
 
 ### How it works
 
@@ -147,78 +142,85 @@ Source: [`shortcuts/Nutrition Tracking.cherri`](../shortcuts/Nutrition%20Trackin
 
    | `next` | Meaning |
    |---|---|
-   | `sync` | The 7-day balance is not from today, or meals from a Mac are not in Apple Health yet. On an iPhone, the shortcut runs **Plate Sync**. |
+   | `sync` | The 7-day balance is not from today, or meals from a Mac are not in Apple Health yet. On iPhone and iPad, the shortcut continues with the sync. |
    | `done` | Nothing else to do. The widget reads today's totals from the log, without any Health query. |
    | `error` | The meal could not be added to the log. The shortcut shows why and whether the meal is in Apple Health. |
 
 Notes:
 - The output type *Dictionary* of `Use Model` keeps the model from wrapping its answer in a code block or adding text.
 - The shortcut uses the older Scriptable action `ParameterizedRunScriptIntent` on purpose. The newer *Run Script* action in Scriptable 1.8.5 starts the script, but does not pass any input to it.
-- **On a Mac**, the shortcut calls the store through the app ScriptX, which runs Scriptable scripts, instead of Scriptable. You choose a photo file instead of using the camera and type the barcode number. The meal only goes to the log; *Plate Sync* copies it to Apple Health on the iPhone later.
+- **On a Mac**, the shortcut calls the store through the app ScriptX, which runs Scriptable scripts, instead of Scriptable. You choose a photo file instead of using the camera and type the barcode number. The meal only goes to the log; the sync copies it to Apple Health on the iPhone or iPad later.
 - The photo has to be inserted directly into the prompt. A separate *Text* action would turn it into its file name.
 - AI estimates from a description or photo can be well off, especially for oil, sauces and portion sizes. Weighing food and using nutrition labels is more accurate.
 
-## Building the shortcuts from source
+## Building the shortcut from source
 
-Both shortcuts are written in [Cherri](https://cherrilang.org) and live in [`shortcuts/`](../shortcuts):
-
-| Source | Shortcut |
-|---|---|
-| [`Plate Sync.cherri`](../shortcuts/Plate%20Sync.cherri) | [`Plate Sync.shortcut`](../shortcuts/Plate%20Sync.shortcut) |
-| [`Nutrition Tracking.cherri`](../shortcuts/Nutrition%20Tracking.cherri) | [`Nutrition Tracking.shortcut`](../shortcuts/Nutrition%20Tracking.shortcut) |
-
-To change a shortcut, edit the `.cherri` file and compile it:
+The shortcut is written in [Cherri](https://cherrilang.org): [`ScriptPlate.cherri`](../shortcuts/ScriptPlate.cherri) becomes [`ScriptPlate.shortcut`](../shortcuts/ScriptPlate.shortcut). To change it, edit the `.cherri` file and compile it:
 
 ```sh
 cd shortcuts
-python3 build.py "Plate Sync.cherri"
+python3 build.py ScriptPlate.cherri
 ```
 
-[`build.py`](../shortcuts/build.py) needs Cherri, Python 3 and curl (built with Cherri 2.4.0). It compiles the file with Cherri, restores the raw Health and *Run Shortcut* parameters (Cherri 2.4 converts them into a format Shortcuts does not accept there), turns the numbers in the Health filters into whole numbers (Cherri writes them as decimals like `4.0`, and iOS then does not recognize the *Weight* filter), and signs the result. iOS only imports signed shortcuts: on a Mac the script uses the built-in `shortcuts sign` command, on other systems RoutineHub's signing service (HubSign).
+[`build.py`](../shortcuts/build.py) needs Cherri, Python 3 and curl (built with Cherri 2.4.0). It compiles the file with Cherri, restores the raw Health parameters (Cherri 2.4 converts them into a format Shortcuts does not accept there), turns the numbers in the Health filters into whole numbers (Cherri writes them as decimals like `4.0`, and iOS then does not recognize the *Weight* filter), and signs the result. iOS only imports signed shortcuts: on a Mac the script uses the built-in `shortcuts sign` command, on other systems RoutineHub's signing service (HubSign).
 Cherri has no built-in Health actions yet, so `Find Health Samples`, `Log Health Sample` and `Get Details of Health Sample` are declared as custom actions with their raw Shortcuts parameters at the top of each file.
 
-## The data store (`ScriptPlate-Store.js`)
+## The app (`src/app.js`)
 
-The first building block of ScriptPlate v2 (see the [concept](konzept-v2.html), in German). The widget and both shortcuts use it.
+It has two parts. `ui()` is the page and runs inside a `WebView`. The rest runs in Scriptable: it reads and writes the files through the store and starts the shortcuts. The page has no access to Scriptable, so it collects its requests in a list. The script fetches the list about five times per second (`App.poll()`) and answers with the complete new state (`App.update()`).
+
+- **+ Meal** starts the shortcut with a `CallbackURL`, and Shortcuts returns to the app afterwards. The app also reloads the log whenever it becomes visible again, because the callback is lost if you switch back by hand.
+- **Favorites** go straight to the log with `"health": false`, then the app starts the shortcut with `sync`, which copies them to Apple Health and marks them as synced. If that fails, the meal stays marked as waiting and the next sync copies it. After a sync that was left early, the app waits one minute before it starts another one, so that two runs cannot write the same meal. On a Mac, the meal waits for the next sync on the iPhone or iPad.
+- **Weight** takes the same way as a favorite. The app and the widget use it at once. As soon as a later sync has read Apple Health, only the value there counts, so you correct a wrong weight in the Health app.
+- **Changes** only affect the log. If the meal is in Apple Health already, the app explains that and opens the Health app. Typing in other calories removes the estimated range, a portion factor scales it.
+- **What should I eat?** lists up to three favorites or meals of the last 7 days that fit into the remaining calories, whole or as a half portion, sorted by how much of the missing protein they cover (`suggest` in the store). *Ask Apple Intelligence* sends what is left and up to 15 known meals to the shortcut, which returns the answer as text.
+- **Your expenditure** (`ownExpenditure`): average intake − weight change per day × 7,700 kcal. The weight change is the slope of a line through all weights of the last 35 days; the ± value is twice its standard error. It is only shown with at least 8 weights over at least 21 days and meals on at least 80 % of these days. Days that were logged only partly make the result too low.
+- **CSV**: comma-separated, or with semicolons and decimal commas if the app runs in German.
+
+## The data store (`src/store.js`)
+
+The app, the widget and the shortcut use it (see also the [concept](konzept-v2.html), in German).
 
 It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 
 | File | Content |
 |---|---|
 | `meals/2026-12/2026-12-18.iPhone.jsonl` | one meal per line, one file per day and device |
-| `health.json` | daily values from Apple Health: `{"updated": …, "weight": …, "days": [{"d", "rest", "active", "kcal", "p", "f", "c", "weight"}]}` |
-| `sync.json` | `{"ids": […]}`: meals the sync has copied to Apple Health |
+| `weights/2026-12.iPhone.jsonl` | weights entered in the app: `{"id", "t", "kg", "dev"}`, one file per month and device |
+| `health.json` | daily values from Apple Health: `{"updated": …, "dev": …, "weight": …, "days": [{"d", "rest", "active", "kcal", "p", "f", "c", "weight"}]}` |
+| `sync.iPhone.json`, `sync.iPad.json` | `{"ids": […]}`: meals and weights this device has copied to Apple Health |
 | `favorites.json` | favorite meals |
 | `settings.json` | `targetDeficit` (kcal per day), `proteinPerKg`, `fatPerKg`, `targetWeight` |
 
 - The log is append-only. A change is a new line with the same `id` and a higher version `v`, a deletion is a line with `"deleted": true`. The highest version wins; if two devices wrote the same version, the later change wins.
 - Each device writes only its own files, so iCloud has no conflicts to resolve.
-- Run the script once in Scriptable to create the folder, `settings.json` and `favorites.json`.
+- Open the app once to create the folder, `settings.json` and `favorites.json`.
 
-**From a script:** `importModule("ScriptPlate-Store").createStore()` returns the functions `add`, `update`, `remove`, `meals`, `totals`, `week`, `budget`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
+**In the code:** `createStore()` returns the functions `add`, `update`, `remove`, `addWeight`, `meals`, `totals`, `week`, `budget`, `ownExpenditure`, `suggest`, `overview`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
 
-**From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `synced`, `health`, `barcode`, `choices`, `favorites`, `csv` or `status`:
+**From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `synced`, `weight`, `health`, `barcode`, `choices`, `favorites`, `csv` or `status`:
 
 ```json
 {"op": "add", "health": true, "meal": {"name": "Muesli", "kcal": 420, "p": 32, "f": 9, "c": 54}}
 ```
 
-The reply contains `ok` (with `error` if something went wrong), the result, and `runSync`. `runSync` is true if `health.json` is not from today or if meals are waiting to be copied to Apple Health.
+The reply contains `ok` (with `error` if something went wrong), the result, and `runSync`. `runSync` is true if `health.json` is not from today or if meals or weights are waiting to be copied to Apple Health.
 
-**Tests:** [`tests/ScriptPlate-Test.js`](../tests/ScriptPlate-Test.js) runs in Scriptable or ScriptX, in a temporary folder.
+**Tests:** [`tests/ScriptPlate-Test.js`](../tests/ScriptPlate-Test.js) runs in ScriptX, in a temporary folder.
 
 ## Settings in the script
 
+At the top of `ScriptPlate.js`:
+
 | Constant | Default | Meaning |
 |---|---|---|
-| `LANGUAGE` | `"en"` | interface language: `"en"` or `"de"` |
-| `FILE` | `kcal.json` | older data file, only used if the store or `health.json` is missing |
-| `STALE_HOURS` | `26` | data older than this is marked orange |
-| `REFRESH_MIN` | `15` | requested update interval in minutes |
-| `WEIGHT_KG` | `null` | fallback weight if Apple Health has none |
-| `TARGET_WEIGHT_KG` | `null` | base protein and fat on the target weight (useful with significant overweight) |
+| `LANGUAGE` | `null` | `"en"`, `"de"` or `null` for the language of the device |
 | `LEVELS_PROTEIN`, `LEVELS_FAT` | see above | limits of the color levels |
 | `SCALE_PROTEIN`, `SCALE_FAT` | see above | range of the color scales |
+
+In the widget part (`src/widget.js`): `STALE_HOURS` (26, data older than this is marked orange) and `REFRESH_MIN` (15, requested update interval in minutes).
+
+An update replaces the script, so note your changes first. Your goals are in `settings.json` and stay.
 
 ## Notes and limitations
 

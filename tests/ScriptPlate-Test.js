@@ -1,11 +1,10 @@
-// ScriptPlate – tests for ScriptPlate-Store.js
+// ScriptPlate – tests for src/store.js
 //
 // Works in a temporary folder, your real data is not touched.
-// On iPhone/iPad: copy this file next to ScriptPlate-Store.js and run it in Scriptable.
-// On a Mac with the ScriptX command line, from the repository folder:
+// Runs on a Mac with the ScriptX command line, from the repository folder:
 //   scriptx run tests/ScriptPlate-Test --root . --no-ui
 
-const { createStore, shiftDay } = importModule("ScriptPlate-Store");
+const { createStore, shiftDay } = importModule("src/store");
 
 const fm = FileManager.local();
 const base = fm.joinPath(fm.temporaryDirectory(), "ScriptPlate-Test");
@@ -160,8 +159,6 @@ await test("saves Health data and writes nothing twice", async () => {
   equal((await phone.healthDays()).days, [{ d: "2026-12-10", weight: 82.4 }, { d: "2026-12-16", rest: 1980.5 },
     { d: "2026-12-17", rest: 2000, active: 410, kcal: 2050 }], "only completed days");
   equal((await phone.week()).weight, 82.1, "latest weight");
-  equal(JSON.parse(fm.readString(fm.joinPath(folder, "kcal.json"))),
-    { Expenditure: 2400, Active: 410, Intake: 2050, TodayIntake: 640, TodayProtein: 28, TodayFat: 18, TodayCarbs: 86, Weight: 82.1 }, "old widget");
   // Second sync
   equal((await phone.handle({ op: "pending" })).count, 0, "nothing left");
   // Useless answers keep the old file
@@ -287,19 +284,101 @@ await test("offers favorites and recent meals", async () => {
   equal(reply.labels.every((l) => reply.choices[l]), true, "every label has a meal");
 });
 
-await test("keeps the old widget up to date without a sync", async () => {
+await test("compares the expenditure with the weight trend", async () => {
+  const phone = storeOn("iPhone");
+  equal(await phone.ownExpenditure(), { ready: false, weights: 0, span: 0, logged: 0 }, "no data");
+  // 0.5 kg less per week with 2000 kcal a day: 2000 + 0.5 / 7 * 7700 = 2550
+  const days = [];
+  for (let i = 28; i >= 1; i--) days.push({ d: shiftDay("2026-12-18", -i), rest: 2300, active: 500, kcal: 2000, weight: 80 + i / 14 });
+  writeHealth("2026-12-18T07:45:00+01:00", days);
+  equal(await phone.ownExpenditure(), { ready: true, weights: 28, span: 27, logged: 27, perWeek: -0.5, kcal: 2550, error: 0, watch: 2800 }, "trend");
+  writeHealth("2026-12-18T07:45:00+01:00", days.map((d, i) => (i % 2 ? d : { ...d, kcal: undefined })));
+  equal((await phone.ownExpenditure()).ready, false, "too many days without meals");
+  writeHealth("2026-12-18T07:45:00+01:00", days.slice(-15));
+  equal((await phone.ownExpenditure()).ready, false, "only two weeks");
+});
+
+await test("logs weights and copies them once", async () => {
   const phone = storeOn("iPhone"), mac = storeOn("Mac");
-  const path = fm.joinPath(folder, "kcal.json");
-  fm.writeString(path, "{}");
-  equal((await phone.handle({ op: "add", meal: curry, health: true })).next, "sync", "first meal of the day");
-  equal(fm.readString(path), "{}", "left to the sync");
-  writeHealth("2026-12-18T07:45:00+01:00", [{ d: "2026-12-17", rest: 2000, active: 400, kcal: 2100 }]);
-  equal((await phone.handle({ op: "add", meal: bar, health: true })).next, "done", "second meal");
-  equal(JSON.parse(fm.readString(path)).TodayIntake, 820, "added");
-  const last = await mac.handle({ op: "add", meal: bar });
-  equal([last.next, JSON.parse(fm.readString(path)).TodayIntake], ["sync", 1000], "meal from the Mac");
-  await mac.handle({ op: "delete", id: last.meal.id });
-  equal(JSON.parse(fm.readString(path)).TodayIntake, 820, "deleted");
+  writeHealth("2026-12-18T07:45:00+01:00", [{ d: "2026-12-17", rest: 2000, active: 400, kcal: 2100, weight: 82 }]);
+  const reply = await phone.handle({ op: "weight", kg: "81,6" });
+  equal([reply.ok, reply.next, reply.weight.kg], [true, "sync", 81.6], "logged");
+  for (const kg of ["", "abc", 5, 816]) equal((await phone.handle({ op: "weight", kg })).ok, false, `invalid: ${kg}`);
+  equal([(await mac.week()).weight, (await mac.overview()).waiting], [81.6, 1], "counts at once on every device");
+  equal((await phone.overview()).days.map((d) => [d.d, d.weight]), [["2026-12-17", 82], ["2026-12-18", 81.6]], "chart");
+  const pending = await phone.handle({ op: "pending" });
+  equal([pending.weights.map((w) => [w.kg, w.local]), pending.count, pending.quick], [[[81.6, "2026-12-18 12:30"]], 0, "yes"], "pending");
+  equal((await phone.handle({ op: "synced", id: reply.weight.id })).next, "done", "synced");
+  equal((await phone.handle({ op: "pending" })).weights, [], "only once");
+  equal((await phone.week()).weight, 81.6, "still the latest until Health is read again");
+  // The next sync reads Health, where the weight was deleted meanwhile
+  time = "2026-12-19T08:00:00";
+  await phone.handle({ op: "health", rest: "2026-12-18=2000", weight: "2026-12-17=82", latestWeight: "82" });
+  equal([(await phone.week()).weight, (await phone.overview()).days.map((d) => d.weight)], [82, [82, undefined]], "Health decides");
+});
+
+await test("suggests meals that fit", async () => {
+  const phone = storeOn("iPhone");
+  const known = [{ name: "Pizza", kcal: 900, p: 35 }, { name: "Skyr", kcal: 150, p: 25 }, { name: "Apfel", kcal: 80, p: 0 }, { name: "Torte", kcal: 2000, p: 20 }];
+  const names = (budget) => phone.suggest(known, budget).map((x) => [x.name, x.portion]);
+  equal(names({ left: 500, proteinLeft: 60 }), [["Skyr", 1], ["Pizza", 0.5], ["Apfel", 1]], "protein first");
+  equal(names({ left: 1000, proteinLeft: -5 }), [["Torte", 0.5], ["Pizza", 1], ["Skyr", 1]], "protein goal reached");
+  equal([names({ left: -10, proteinLeft: 60 }), names({ left: null, proteinLeft: null })], [[], []], "nothing left or unknown");
+});
+
+await test("collects everything for the app", async () => {
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
+  const empty = await phone.overview();
+  equal([empty.week, empty.meals, empty.budget.left, empty.ideas], [null, [], null, []], "first start");
+  writeHealth("2026-12-18T07:45:00+01:00", [{ d: "2026-12-17", rest: 2000, active: 400, kcal: 2100, weight: 80 }, { d: "2026-11-14", rest: 1 }]);
+  await phone.add(curry, { health: true });
+  const a = await mac.add(bar), b = await mac.add({ ...bar, name: "Skyr", t: "2026-12-17T20:00:00" });
+  await phone.markSynced(a.id);
+  const state = await phone.overview();
+  equal(state.meals.map((m) => [m.name, m.inHealth]), [["Skyr", false], ["Proteinriegel", true], ["Linsencurry mit Reis", true]], "meals");
+  equal([state.budget.left, state.budget.proteinLeft, state.weight, state.days.length], [1080, 112, 80, 1], "budget");
+  equal(state.ideas.map((x) => x.name), ["Linsencurry mit Reis", "Proteinriegel", "Skyr"], "ideas");
+  // A change of the calories removes the range of the estimate
+  await phone.update(state.meals[2].id, { kcal: 700, range: null });
+  equal((await phone.meals()).map((m) => m.range), [undefined, undefined], "range");
+  // The sync can only skip the daily values if every waiting meal is from today
+  equal((await phone.handle({ op: "pending" })).quick, "no", "yesterday's meal changes the average");
+  await phone.markSynced(b.id);
+  equal((await phone.handle({ op: "pending" })).quick, "no", "nothing waiting: started by hand");
+  await mac.add(bar);
+  equal((await phone.handle({ op: "pending" })).quick, "yes", "today's meal");
+  writeHealth("2026-12-17T07:45:00+01:00");
+  equal((await phone.handle({ op: "pending" })).quick, "no", "daily values are old");
+});
+
+await test("copies entries from iPhone and iPad without duplicates", async () => {
+  const phone = storeOn("iPhone"), pad = storeOn("iPad"), mac = storeOn("Mac");
+  fm.createDirectory(file(), true);
+  fm.writeString(file("sync.json"), JSON.stringify({ ids: ["m_old"] }));
+  const names = async (store) => (await store.pending()).map((m) => m.name).sort();
+  const own = await pad.add({ ...bar, name: "iPad" });
+  const other = await mac.add({ ...bar, name: "Mac" });
+  await pad.addWeight(82);
+  equal([await names(pad), await names(phone), await names(mac)], [["Mac", "iPad"], ["Mac"], ["Mac", "iPad"]], "fresh entries");
+  equal([(await pad.pendingWeights()).length, (await phone.pendingWeights()).length], [1, 0], "fresh weight");
+  await pad.markSynced(own.id);
+  await phone.markSynced(other.id);
+  equal([await names(pad), await names(phone)], [[], []], "marks of both devices count");
+  equal(JSON.parse(fm.readString(file("sync.iPad.json"))).ids, [own.id], "own file");
+  await pad.add({ ...bar, name: "left behind" });
+  time = "2026-12-18T12:45:00";
+  equal([await names(phone), (await phone.pendingWeights()).length], [["left behind"], 1], "the iPhone takes over later");
+});
+
+await test("the iPhone has the last word on daily values", async () => {
+  const phone = storeOn("iPhone"), pad = storeOn("iPad");
+  writeHealth("2026-12-17T08:00:00+01:00", [{ d: "2026-12-16", rest: 2000, active: 500 }]);
+  equal(await pad.runSync(), true, "new day");
+  await pad.handle({ op: "health", rest: "2026-12-16\n2026-12-17=1500\n1900", active: "2026-12-16=600" });
+  equal((await pad.healthDays()).days, [{ d: "2026-12-16", rest: 2000, active: 600 }, { d: "2026-12-17", rest: 1900 }], "no lower values");
+  equal([await pad.runSync(), await phone.runSync()], [false, true], "the iPhone reads them again");
+  await phone.handle({ op: "health", rest: "2026-12-17=1950" });
+  equal([await pad.runSync(), await phone.runSync(), (await pad.healthDays()).days.length], [false, false, 1], "done");
 });
 
 fm.remove(base);

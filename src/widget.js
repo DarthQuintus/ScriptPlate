@@ -1,68 +1,12 @@
-// ScriptPlate – calorie deficit widget for Scriptable
-// https://github.com/DarthQuintus/ScriptPlate
+// Widget: 7-day balance, rated macros, today's totals and what is left for today.
+// build.py puts it into ScriptPlate.js as the function showWidget().
 //
-// Shows the 7-day averages of calorie expenditure, calorie intake,
-// deficit/surplus and macronutrients from Apple Health, plus today's totals
-// (intake and macros) in gray and what is left to eat today. Protein and fat are
-// rated in g per kg body weight, each with a small color scale and a marker.
-//
-// The numbers come from the script "ScriptPlate-Store", which has to be next to
-// this one in Scriptable:
-//   averages   ScriptPlate/health.json, written by the shortcut "Plate Sync"
-//   today      the meal log of all devices
-//   goals      ScriptPlate/settings.json
-//
-// Without the store or health.json, the widget falls back to the older file
-// "kcal.json" in iCloud Drive/Scriptable. Its keys (German ones work as well):
-//   7-day averages: Expenditure (Bedarf), Active (Aktiv), Intake (Aufnahme),
-//                   Protein, Fat (Fett), Carbs (Kohlenhydrate), Weight (Gewicht)
-//   today's totals (optional): TodayIntake (HeuteAufnahme), TodayProtein (HeuteProtein),
-//                   TodayFat (HeuteFett), TodayCarbs (HeuteKohlenhydrate)
-// If that file was not written today, today's totals are shown as 0.
-//
-// The widget only reads files, it never runs a shortcut. Tapping it opens
-// Scriptable and downloads the latest files from iCloud.
-//
-// MIT License – Copyright (c) 2026 Anton Angierski
+// It only reads files: health.json, the meal log and settings.json. Tapping it
+// opens the app.
 
 // ---------- Settings ----------
-const LANGUAGE = "en";            // "en" or "de"
-const FILE = "kcal.json";         // older data file, only used without ScriptPlate-Store
 const STALE_HOURS = 26;           // data older than this is marked orange
 const REFRESH_MIN = 15;           // requested widget update interval (iOS decides in the end)
-
-// ---------- Body weight ----------
-const WEIGHT_KG = null;           // fallback if Apple Health has no weight, e.g. 80
-const TARGET_WEIGHT_KG = null;    // optional: base protein and fat on target weight (useful with significant overweight)
-
-// ---------- Rating levels (goal: lose fat, build muscle) ----------
-// Format: [upper limit (exclusive), color] – ascending
-//
-// Protein in g per kg body weight
-//   < 0.8    red          below the general recommendation (RDA)
-//   0.8–1.2  orange       enough for health, hardly for muscle growth
-//   1.2–1.6  yellow       more protein still improves muscle growth
-//   1.6–2.0  lightGreen   plateau for muscle gain (Morton et al. 2018: ~1.6 g/kg)
-//   ≥ 2.0    darkGreen    helps preserve muscle in a deficit (ISSN: up to 2.3–3.1)
-const LEVELS_PROTEIN = [
-  [0.8, "red"], [1.2, "orange"], [1.6, "yellow"], [2.0, "lightGreen"], [Infinity, "darkGreen"],
-];
-// Fat in g per kg body weight
-//   The lower limits are well founded (~0.5–0.6 g/kg minimum for hormones and
-//   fat-soluble vitamins). There is no fixed upper limit – too much fat mainly
-//   crowds out protein and carbs, so the upper levels are a rule of thumb.
-//   < 0.5 red · 0.5–0.6 orange · 0.6–0.8 yellow · 0.8–1.2 darkGreen
-//   1.2–1.4 yellow · 1.4–1.6 orange · ≥ 1.6 red
-const LEVELS_FAT = [
-  [0.5, "red"], [0.6, "orange"], [0.8, "yellow"], [1.2, "darkGreen"],
-  [1.4, "yellow"], [1.6, "orange"], [Infinity, "red"],
-];
-// Carbs: not rated (they fill the remaining calories)
-// Today's totals: not rated (a day in progress would almost always look "too low") → gray
-
-// Range of the color scales below the ratings (values outside sit at the edge)
-const SCALE_PROTEIN = { min: 0.4, max: 2.4, levels: LEVELS_PROTEIN };
-const SCALE_FAT = { min: 0.2, max: 1.8, levels: LEVELS_FAT };
 
 // ---------- Texts ----------
 const TEXTS = {
@@ -82,12 +26,11 @@ const TEXTS = {
     carbs: "C",
     target: "Target",
     noData: "Kcal: no data",
-    noWeight: "No weight – add it to the shortcut or set WEIGHT_KG.",
+    noWeight: "No weight – log it in the app under History.",
     left: "# left",
     over: "# over",
     of: "of",
-    missingData: "No data yet – run the shortcut Plate Sync once.",
-    missingStore: "The script ScriptPlate-Store is missing in Scriptable.",
+    missingData: "No data yet – open the app ScriptPlate and log a meal.",
   },
   de: {
     locale: "de-DE",
@@ -105,15 +48,14 @@ const TEXTS = {
     carbs: "KH",
     target: "Ziel",
     noData: "Kcal: keine Daten",
-    noWeight: "Kein Gewicht – im Kurzbefehl ergänzen oder WEIGHT_KG setzen.",
+    noWeight: "Kein Gewicht – in der App unter Verlauf eintragen.",
     left: "noch #",
     over: "# zu viel",
     of: "von",
-    missingData: "Noch keine Daten – Kurzbefehl Plate Sync einmal ausführen.",
-    missingStore: "Das Script ScriptPlate-Store fehlt in Scriptable.",
+    missingData: "Noch keine Daten – App ScriptPlate öffnen und eine Mahlzeit eintragen.",
   },
 };
-const T = TEXTS[LANGUAGE] || TEXTS.en;
+const T = TEXTS[language];
 
 const C = {
   bg: Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
@@ -127,46 +69,27 @@ const C = {
   red: new Color("#ff453a"),
   green: new Color("#30d158"),
 };
-// Scale colors (images cannot switch between light and dark mode)
-const SCALE_COLORS = {
-  red: "#ff453a", orange: "#ff9f0a", yellow: "#ffd60a", lightGreen: "#a8dc3c", darkGreen: "#30c45a",
-};
 
 // ---------- Load data ----------
 // In the app (e.g. after tapping the widget) the files are fetched from iCloud;
 // in the widget, iOS only gives a few seconds, so the local copies may be older.
 let d = null;                     // 7-day averages
-let today = null;                 // today's totals, null = not available from this source
+let today = null;                 // today's totals
 let updatedAt = null, error = null;
 
-let store = null;
+const store = createStore();
 try {
-  store = importModule("ScriptPlate-Store").createStore();
+  await load();
 } catch (e) {
-  console.warn("ScriptPlate-Store: " + e.message);
-}
-if (store) {
-  try {
-    await loadFromStore();
-  } catch (e) {
-    console.warn(e.message);
-  }
-}
-if (!d) {
-  try {
-    await loadFromFile();
-  } catch (e) {
-    error = e.message;
-  }
+  error = e.message;
 }
 d = d || {};
-d.weight = d.weight ?? WEIGHT_KG;
 // Deficit = expenditure − intake (positive = deficit, negative = surplus)
 d.deficit = d.expenditure != null && d.intake != null ? d.expenditure - d.intake : null;
 
-async function loadFromStore() {
+async function load() {
   const week = await store.week();
-  if (!week) return;              // Plate Sync has not run yet
+  if (!week) throw new Error(T.missingData);  // no sync yet
   d = {
     expenditure: week.expenditure, active: week.active, intake: week.kcal,
     protein: week.p, fat: week.f, carbs: week.c, weight: week.weight,
@@ -182,39 +105,6 @@ async function loadFromStore() {
   }
 }
 
-async function loadFromFile() {
-  const fm = FileManager.iCloud();
-  const path = fm.joinPath(fm.documentsDirectory(), FILE);
-  if (!fm.fileExists(path)) throw new Error(store ? T.missingData : T.missingStore);
-  await fm.downloadFileFromiCloud(path);
-  const data = JSON.parse(fm.readString(path));
-  updatedAt = fm.modificationDate(path);
-
-  // Reads the first existing key (English or German) as a number
-  const num = (...keys) => {
-    for (const key of keys) {
-      if (data[key] == null) continue;
-      const n = parseFloat(String(data[key]).replace(",", "."));
-      if (!isNaN(n)) return n;
-    }
-    return null;
-  };
-  d = {
-    expenditure: num("Expenditure", "Bedarf"), active: num("Active", "Aktiv"), intake: num("Intake", "Aufnahme"),
-    protein: num("Protein"), fat: num("Fat", "Fett"), carbs: num("Carbs", "Kohlenhydrate"),
-    weight: num("Weight", "Gewicht"),
-  };
-  const keys = {
-    intake: ["TodayIntake", "HeuteAufnahme"], protein: ["TodayProtein", "HeuteProtein"],
-    fat: ["TodayFat", "HeuteFett"], carbs: ["TodayCarbs", "HeuteKohlenhydrate"],
-  };
-  if (!Object.values(keys).flat().some((k) => k in data)) return;
-  // File from an earlier day (e.g. after midnight) → nothing eaten yet today → 0
-  const fromToday = updatedAt.toDateString() === new Date().toDateString();
-  today = {};
-  for (const [k, names] of Object.entries(keys)) today[k] = fromToday ? num(...names) ?? 0 : 0;
-}
-
 function fmt(n) {
   return n == null ? "–" : Math.round(n).toLocaleString(T.locale);
 }
@@ -224,11 +114,11 @@ function fmt1(n) {
 
 // ---------- Left for today ----------
 const hasToday = today != null;
-let refWeight = TARGET_WEIGHT_KG ?? d.weight;
+let refWeight = d.weight;
 let budget = null;                // { goal, left, proteinGoal, proteinLeft }
-if (store && !error) {
+if (!error) {
   try {
-    refWeight = TARGET_WEIGHT_KG ?? (await store.settings()).targetWeight ?? d.weight;
+    refWeight = (await store.settings()).targetWeight ?? d.weight;
     budget = await store.budget({ expenditure: d.expenditure, weight: refWeight, kcal: today?.intake, p: today?.protein });
   } catch (e) {
     console.warn(e.message);      // the widget works without goals
@@ -421,7 +311,7 @@ function macros(stack, big) {
 const family = config.widgetFamily || "medium";
 const big = family === "large";
 const w = new ListWidget();
-// Tap: open Scriptable and run this script there (downloads the latest file)
+// Tap: open the app
 w.url = `scriptable:///run/${encodeURIComponent(Script.name())}`;
 w.refreshAfterDate = new Date(Date.now() + REFRESH_MIN * 60 * 1000);
 
@@ -517,10 +407,4 @@ if (family === "accessoryRectangular" || family === "accessoryInline") {
   }
 }
 
-if (config.runsInWidget) {
-  Script.setWidget(w);
-} else {
-  if (family === "large") await w.presentLarge();
-  else await w.presentMedium();
-}
-Script.complete();
+Script.setWidget(w);
