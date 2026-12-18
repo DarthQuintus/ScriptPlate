@@ -1,21 +1,30 @@
 /*
 Nutrition Tracking
 ------------------
-Describe a meal (text, photo or both). An Apple Intelligence model estimates
-calories and macros, you confirm, and the values are logged to Apple Health.
-Afterwards the "Kcal Deficit" shortcut runs, so the widget data stays current.
+Log a meal: by text, photo or both (an Apple Intelligence model estimates
+calories and macros), by barcode (Open Food Facts), or from your favorites and
+recent meals. You confirm, the values go to Apple Health and one line goes to
+the ScriptPlate meal log.
 
-Build with build.py in this folder (runs Cherri, see README):
+The "Kcal Deficit" shortcut with its slow Health queries only runs if the
+script ScriptPlate-Store asks for it: at the first meal of the day.
+
+Needs ScriptPlate-Store.js in iCloud Drive/Scriptable.
+
+Build with build.py in this folder (runs Cherri, see docs/TECHNICAL.md):
     python3 build.py "Nutrition Tracking.cherri"
 
-Cherri has no built-in Health actions, so "Log Health Sample" is declared
+Cherri has no built-in Health and Scriptable actions, so they are declared
 below as custom actions with their raw Shortcuts parameters. The amounts
 refer to the named variables Calories, Fat, Carbs and Protein.
 */
 
+#include 'actions/calendar'
+#include 'actions/math'
 #include 'actions/media'
-#include 'actions/scripting'
 #include 'actions/shortcuts'
+#include 'actions/device'
+#include 'actions/text'
 
 #define name Nutrition Tracking
 #define color green
@@ -54,6 +63,20 @@ action 'health.quantity.log' logProtein() {
         "Value": {"Unit": "g", "Magnitude": {"Type": "Variable", "VariableName": "Protein"}}}
 }
 
+/* ---------- Scan QR or Barcode ---------- */
+
+action 'scanbarcode' scanCode(): text
+
+/* ---------- Scriptable: Run Script "ScriptPlate-Store" with the variable Request ---------- */
+
+// Scriptable 1.8.5 also has a newer "Run Script" action (UnifiedRunScriptIntent).
+// Do not use it: the script starts, but args stays empty (tested on 2026-12-18).
+action 'dk.simonbs.Scriptable.ParameterizedRunScriptIntent' askStore(variable request: 'parameter'): dictionary {
+    "fileName": "ScriptPlate-Store",
+    "runInApp": false,
+    "ShowWhenRun": false
+}
+
 /* ---------- Run Shortcut "Kcal Deficit" without showing it ---------- */
 
 action 'runworkflow' runKcalDeficit() {
@@ -64,9 +87,14 @@ action 'runworkflow' runKcalDeficit() {
 
 /* ======================================================================= */
 
-// 1. What did you eat? Text, photo, or both.
+// Conditions need text, so replies are put into a text first ("{Reply}").
+
+// 1. What did you eat?
 @Description = ""
 @Photo = ""
+@Source = "ai"
+@Factor = 1
+@Portion = 1
 
 menu "What did you eat?" {
     item "Text":
@@ -76,28 +104,133 @@ menu "What did you eat?" {
     item "Text + Photo":
         @Photo = takePhoto()
         @Description = prompt("Describe your meal")
+    item "Barcode":
+        const Code = scanCode()
+        const ProductRequest = {"op": "barcode", "code": "{Code}"}
+        const ProductReply = askStore(ProductRequest)
+        const ProductFound = getValue(ProductReply, "found")
+        const ProductState = "{ProductFound}"
+        if ProductState == "yes" {
+            // Values per 100 g
+            const ProductValue = getValue(ProductReply, "product")
+            const Product = getDictionary(ProductValue)
+            @Meal = Product
+            const ProductName = getValue(Product, "name")
+            const Serving = getValue(Product, "grams")
+            const Grams = prompt("How many grams? {ProductName}", "Number", "{Serving}")
+            @Factor = Grams / 100
+            @Parts = "{ProductName} {Grams} g"
+            @Source = "store"
+        } else {
+            @Description = prompt("Product not found. Describe your meal")
+        }
+    item "Favorite or recent":
+        const ChoicesRequest = {"op": "choices"}
+        const ChoicesReply = askStore(ChoicesRequest)
+        const ChoicesFound = getValue(ChoicesReply, "found")
+        const ChoicesState = "{ChoicesFound}"
+        if ChoicesState == "yes" {
+            const Labels = getValue(ChoicesReply, "labels")
+            const ChoicesValue = getValue(ChoicesReply, "choices")
+            const Choices = getDictionary(ChoicesValue)
+            const Label = chooseFromList(Labels, "Which meal?")
+            const ChoiceValue = getValue(Choices, "{Label}")
+            const Choice = getDictionary(ChoiceValue)
+            @Meal = Choice
+            @Parts = getValue(Choice, "parts")
+            @Source = "store"
+        } else {
+            @Description = prompt("No meals yet. Describe your meal")
+        }
 }
 
-// 2. Let the model estimate calories and macros.
-const Answer = estimateNutrition("Analyze this food input and return ONLY a JSON-formatted answer with the keys 'calories', 'fat', 'carbs' and 'protein'. The values must be plain numbers (calories in kcal, macros in grams).\nInput:\nDescription: {Description}\nPhoto: {Photo}")
+// 2. Get the values: from the model, or from the store (barcode, favorite).
+if @Source == "ai" {
+    // The weekday tells the model the language of the device.
+    const Weekday = formatDate(CurrentDate, "Custom", "EEEE")
+    const Answer = estimateNutrition("Analyze this food input and return ONLY a JSON-formatted answer with the keys 'name', 'calories', 'calories_min', 'calories_max', 'fat', 'carbs', 'protein' and 'parts'.\n'name' is a short name of the meal (at most 5 words). 'parts' is one text with the ingredients and their estimated amounts, separated by semicolons. Write both in the language of the description, or without a description in the language of the word '{Weekday}'.\nAll other values must be plain numbers (calories in kcal, macros in grams) for the whole meal. 'calories_min' and 'calories_max' are the realistic range of your estimate.\nInput:\nDescription: {@Description}\nPhoto: {@Photo}")
+    @Name = getValue(Answer, "name")
+    @BaseCalories = getValue(Answer, "calories")
+    @BaseFat = getValue(Answer, "fat")
+    @BaseCarbs = getValue(Answer, "carbs")
+    @BaseProtein = getValue(Answer, "protein")
+    @Min = getValue(Answer, "calories_min")
+    @Max = getValue(Answer, "calories_max")
+    @Parts = getValue(Answer, "parts")
+    @Source = "ai:apple"
+    @Range = " ({@Min}–{@Max})"
+} else {
+    const Values = getDictionary(@Meal)
+    @Name = getValue(Values, "name")
+    @BaseCalories = getValue(Values, "kcal")
+    @BaseFat = getValue(Values, "f")
+    @BaseCarbs = getValue(Values, "c")
+    @BaseProtein = getValue(Values, "p")
+    @Min = ""
+    @Max = ""
+    @Source = getValue(Values, "src")
+    @Range = ""
+}
 
-@Calories = getValue(Answer, "calories")
-@Fat = getValue(Answer, "fat")
-@Carbs = getValue(Answer, "carbs")
-@Protein = getValue(Answer, "protein")
+// 3. Confirm. Name and portion can be changed.
+const RawCalories = @BaseCalories * @Factor
+const ShownCalories = round(RawCalories)
+const RawFat = @BaseFat * @Factor
+const ShownFat = round(RawFat)
+const RawCarbs = @BaseCarbs * @Factor
+const ShownCarbs = round(RawCarbs)
+const RawProtein = @BaseProtein * @Factor
+const ShownProtein = round(RawProtein)
+@Favorite = "no"
 
-// 3. Confirm and log to Apple Health.
-const Summary = "{Calories} kcal\n{Fat} g fat\n{Carbs} g carbs\n{Protein} g protein\nLog this meal?"
-
-menu Summary {
+menu "{@Name}\n{ShownCalories} kcal{@Range}\n{ShownProtein} g protein\n{ShownFat} g fat\n{ShownCarbs} g carbs\nLog this meal?" {
     item "Yes":
-        logDietaryEnergy()
-        logFat()
-        logCarbs()
-        logProtein()
-        // Update kcal.json for the widget.
-        runKcalDeficit()
+        @Portion = 1
+    item "Half portion (× ½)":
+        @Portion = 0.5
+    item "Larger portion (× 1½)":
+        @Portion = 1.5
+    item "Double portion (× 2)":
+        @Portion = 2
+    item "Change name and portion":
+        @Name = prompt("Name of the meal", "Text", "{@Name}")
+        @Portion = prompt("Portion (1 = as estimated)", "Number", "1")
+    item "Yes, and save as favorite":
+        @Favorite = "yes"
     item "No":
         show("Logging cancelled.")
         stop()
+}
+
+// 4. Log to Apple Health.
+@Total = @Factor * @Portion
+@Calories = @BaseCalories * @Total
+@Fat = @BaseFat * @Total
+@Carbs = @BaseCarbs * @Total
+@Protein = @BaseProtein * @Total
+logDietaryEnergy()
+logFat()
+logCarbs()
+logProtein()
+
+// 5. Add the meal to the log. The store multiplies the values by "factor".
+const LogRequest = {"op": "add", "health": "yes", "favorite": "{@Favorite}", "meal": {"name": "{@Name}", "kcal": "{@BaseCalories}", "p": "{@BaseProtein}", "f": "{@BaseFat}", "c": "{@BaseCarbs}", "calories_min": "{@Min}", "calories_max": "{@Max}", "parts": "{@Parts}", "factor": "{@Total}", "portion": "{@Portion}", "src": "{@Source}"}}
+const LogReply = askStore(LogRequest)
+const Next = getValue(LogReply, "next")
+const NextStep = "{Next}"
+
+// 6. First meal of the day: update the 7-day balance. Only the iPhone has all Health data.
+if NextStep == "sync" {
+    const Model = getDeviceDetail("Device Model")
+    const ModelName = "{Model}"
+    if ModelName == "iPhone" {
+        runKcalDeficit()
+    }
+}
+if !NextStep {
+    show("The meal is in Apple Health, but ScriptPlate-Store did not answer. It may be missing in the ScriptPlate log.")
+}
+if NextStep == "error" {
+    const LogError = getValue(LogReply, "error")
+    show("The meal is in Apple Health, but not in the ScriptPlate log: {LogError}")
 }

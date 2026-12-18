@@ -2,7 +2,7 @@
 
 **See at a glance whether you are in a calorie deficit – right on your home screen, without opening an app.**
 
-Log a meal in seconds: **describe it or snap a photo**, and Apple Intelligence estimates calories and macros and saves them to Apple Health. The widget updates right away.
+Log a meal in seconds: **describe it or snap a photo**, and Apple Intelligence estimates calories and macros and saves them to Apple Health. Packaged food works by **barcode**, and meals you eat often with one tap. The widget updates right away.
 
 <p align="center">
   <img src="docs/widget-medium.png" width="480" alt="Medium widget showing a 7-day calorie balance, rated macros with color scales and today's totals">
@@ -64,13 +64,16 @@ This shortcut reads Apple Health and hands the numbers to the widget.
 4. **Run it once by hand** and tap **Allow** when it asks for access to Health and the Scriptable folder.
 
 ### 4. Log your meals ⭐
-[**→ "Nutrition Tracking" shortcut**](shortcuts/Nutrition%20Tracking.shortcut) – install it the same way as step 3.
+1. Add the script [**ScriptPlate-Store.js**](ScriptPlate-Store.js) to Scriptable, the same way as in step 2. The name must be exactly `ScriptPlate-Store`. Run it once in Scriptable; it creates the folder `ScriptPlate` for your meal log.
+2. Add the [**"Nutrition Tracking" shortcut**](shortcuts/Nutrition%20Tracking.shortcut), the same way as in step 3.
 
-**How it works:** run the shortcut → choose **Text**, **Photo** or **Text + Photo** → check the estimate → tap **Yes**.
-Calories and macros go to Apple Health, and **Kcal Deficit** runs automatically, so the widget is always up to date.
+**How it works:** run the shortcut → choose **Text**, **Photo**, **Text + Photo**, **Barcode** or **Favorite or recent** → check the values → tap **Yes** or another portion size.
+Calories and macros go to Apple Health, and the widget stays up to date. The first meal of the day takes a little longer, because **Kcal Deficit** then updates the 7-day average.
 
-On the first run, allow access to the camera, Apple Intelligence and Health.
-If the last action **Run Shortcut** is empty, tap it and choose **Kcal Deficit**.
+To fill your favorites, choose **Yes, and save as favorite** when you log a meal.
+
+On the first run, allow access to the camera, Apple Intelligence, Health and Scriptable.
+If the action **Run Shortcut** near the end is empty, tap it and choose **Kcal Deficit**.
 
 > 💡 **Tip:** Add "Nutrition Tracking" to your home screen or to the Action Button – then logging a meal takes about 10 seconds.
 
@@ -128,8 +131,9 @@ The color levels for protein and fat can be changed as well – see [docs/TECHNI
 
 ## Privacy
 
-There are no servers and no tracking in this project. The numbers are stored in a small file (`kcal.json`) in your iCloud Drive.
+There are no servers and no tracking in this project. The numbers and your meal log are stored in small files in your iCloud Drive.
 The AI meal estimate runs through Apple Intelligence – on the device or on Apple's Private Cloud Compute.
+If you scan a barcode, its number is sent to [Open Food Facts](https://world.openfoodfacts.org), a free and open food database (data under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
 
 ## Important note
 

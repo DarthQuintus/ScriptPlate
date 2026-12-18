@@ -141,46 +141,37 @@ Example of a resulting `kcal.json`:
 ## Updating
 
 
-- **Automatically**: run the shortcut at the end of the shortcut you use to log meals (see [Logging meals with AI](#the-nutrition-tracking-shortcut)) (action *Run Shortcut*, "Show When Run" off). If you log food with another app, an automation with the trigger *App › Is Closed* (for that app) runs it. Health data cannot be read while the iPhone is locked, so automations based only on time of day are unreliable.
-- **Tapping the widget** opens Scriptable and loads the latest `kcal.json` from iCloud. It does not run the shortcut – the averages only cover completed days and today's totals only change when you log food, which already runs the shortcut.
+- **Automatically**: [Nutrition Tracking](#the-nutrition-tracking-shortcut) runs it at the first meal of the day. Later meals are only added to today's totals. If you log food with another app, an automation with the trigger *App › Is Closed* (for that app) runs it. Health data cannot be read while the iPhone is locked, so automations based only on time of day are unreliable.
+- **Tapping the widget** opens Scriptable and loads the latest `kcal.json` from iCloud. It does not run the shortcut – the averages only cover completed days and today's totals only change when you log food, which already updates the file.
 - The widget asks iOS for an update every 15 minutes. When it is actually redrawn is up to iOS (often less frequently on an iPad). On other devices, the widget also depends on how quickly iCloud Drive syncs the file.
 
 Because only completed days are counted, the averages change once a day (the first time the shortcut runs after midnight), or when you add entries for a past day.
 
 ## The "Nutrition Tracking" shortcut
 
-Source: [`shortcuts/Nutrition Tracking.cherri`](../shortcuts/Nutrition%20Tracking.cherri). It needs a device with Apple Intelligence (`Use Model` action).
+Source: [`shortcuts/Nutrition Tracking.cherri`](../shortcuts/Nutrition%20Tracking.cherri). It needs [`ScriptPlate-Store.js`](../ScriptPlate-Store.js) in Scriptable and, for estimates, a device with Apple Intelligence (`Use Model` action).
 
 ### How it works
 
-| # | Action | Setting |
-|---|---|---|
-| 1 | `Choose from Menu` | prompt: *"What did you eat?"*, options **Text**, **Photo** and **Text + Photo** |
-| 2 | ↳ **Text**: `Ask for Input` | prompt *"Describe your meal"* → variable **Description** |
-| 3 | ↳ **Photo**: `Take Photo` | 1 photo → variable **Photo** |
-| 4 | ↳ **Text + Photo** | `Take Photo` and `Ask for Input`, both variables |
-| 5 | `Use Model` (Apple Intelligence, Private Cloud Compute) | output type *Dictionary*; prompt below |
-| 6 | `Get Dictionary Value` ×4 | keys `calories`, `fat`, `carbs`, `protein` from the model's *Response* |
-| 7 | `Choose from Menu` | shows the estimate, *"Log this meal?"* **Yes** / **No** |
-| 8 | ↳ **Yes**: `Log Health Sample` ×4 | *Dietary Energy* (kcal), *Total Fat* (g), *Carbohydrates* (g), *Protein* (g), each with the matching value; date left empty = now |
-| 9 | ↳ **Yes**: `Run Shortcut` | **Kcal Deficit**, "Show When Run" off |
-| 10 | ↳ **No**: `Show Result`, `Stop This Shortcut` | *"Logging cancelled."* |
+1. **What did you eat?**
+   - **Text**, **Photo**, **Text + Photo**: `Use Model` (Apple Intelligence, Private Cloud Compute) estimates name, calories with a range, macros and ingredients.
+   - **Barcode**: the store looks up the values per 100 g at [Open Food Facts](https://world.openfoodfacts.org), then the shortcut asks for the amount in grams. Unknown products continue with a description.
+   - **Favorite or recent**: the store returns your favorites and the meals of the last 7 days. No AI involved.
+2. **Confirm**: log as it is, as × ½, × 1½ or × 2, with another name and portion, or save it as a favorite as well.
+3. **Apple Health**: four `Log Health Sample` actions (*Dietary Energy*, *Total Fat*, *Carbohydrates*, *Protein*), date left empty = now.
+4. **Meal log**: the store adds one line with the name and replies with `next`:
 
-Prompt for step 5:
+   | `next` | Meaning |
+   |---|---|
+   | `sync` | The 7-day balance is not from today. On an iPhone, the shortcut runs **Kcal Deficit**. |
+   | `done` | Nothing else to do. The store has added the meal to today's totals in `kcal.json`, so the widget stays current without any Health query. |
+   | `error` | The meal is in Apple Health, but could not be added to the log. The shortcut shows why. |
 
-```text
-Analyze this food input and return ONLY a JSON-formatted answer with the keys
-'calories', 'fat', 'carbs' and 'protein'. The values must be plain numbers
-(calories in kcal, macros in grams).
-Input:
-Description: [Description]
-Photo: [Photo]
-```
-
-Tips:
-- The output type *Dictionary* keeps the model from wrapping its answer in a code block or adding text, which would make `Get Dictionary Value` fail.
+Notes:
+- The output type *Dictionary* of `Use Model` keeps the model from wrapping its answer in a code block or adding text.
+- The shortcut uses the older Scriptable action `ParameterizedRunScriptIntent` on purpose. The newer *Run Script* action in Scriptable 1.8.5 starts the script, but does not pass any input to it.
+- The photo has to be inserted directly into the prompt. A separate *Text* action would turn it into its file name.
 - AI estimates from a description or photo can be well off, especially for oil, sauces and portion sizes. Weighing food and using nutrition labels is more accurate.
-- Remove the confirmation menu (step 7) if you do not want to confirm every entry.
 
 ## Building the shortcuts from source
 
@@ -198,12 +189,12 @@ cd shortcuts
 python3 build.py "Kcal Deficit.cherri"
 ```
 
-[`build.py`](../shortcuts/build.py) needs Cherri, Python 3 and curl. It compiles the file with Cherri, turns the numbers in the Health filters into whole numbers (Cherri writes them as decimals like `4.0`, and iOS then does not recognize the *Weight* filter), and signs the result. iOS only imports signed shortcuts: on a Mac the script uses the built-in `shortcuts sign` command, on other systems RoutineHub's signing service (HubSign).
+[`build.py`](../shortcuts/build.py) needs Cherri, Python 3 and curl (*Nutrition Tracking* was built with Cherri 2.4.0). It compiles the file with Cherri, restores the raw Health and *Run Shortcut* parameters (Cherri 2.4 converts them into a format Shortcuts does not accept there), turns the numbers in the Health filters into whole numbers (Cherri writes them as decimals like `4.0`, and iOS then does not recognize the *Weight* filter), and signs the result. iOS only imports signed shortcuts: on a Mac the script uses the built-in `shortcuts sign` command, on other systems RoutineHub's signing service (HubSign).
 Cherri has no built-in Health actions yet, so `Find Health Samples`, `Log Health Sample`, `Calculate Statistics` and the Scriptable target folder of `Save File` are declared as custom actions with their raw Shortcuts parameters at the top of each file.
 
 ## The data store (`ScriptPlate-Store.js`)
 
-The first building block of ScriptPlate v2 (see the [concept](konzept-v2.html), in German). The widget and the shortcuts do **not** use it yet; they still work with `kcal.json` as described above.
+The first building block of ScriptPlate v2 (see the [concept](konzept-v2.html), in German). *Nutrition Tracking* already uses it. The widget and *Kcal Deficit* still work with `kcal.json` as described above.
 
 It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 
@@ -219,9 +210,9 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 - Each device writes only its own files, so iCloud has no conflicts to resolve.
 - Run the script once in Scriptable to create the folder, `settings.json` and `favorites.json`.
 
-**From a script:** `importModule("ScriptPlate-Store").createStore()` returns the functions `add`, `update`, `remove`, `meals`, `totals`, `week`, `pending`, `runSync`, `settings`, `favorites`, `exportCSV` and a few more.
+**From a script:** `importModule("ScriptPlate-Store").createStore()` returns the functions `add`, `update`, `remove`, `meals`, `totals`, `week`, `pending`, `runSync`, `settings`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
 
-**From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `favorites`, `csv` or `status`:
+**From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `barcode`, `choices`, `favorites`, `csv` or `status`:
 
 ```json
 {"op": "add", "health": true, "meal": {"name": "Muesli", "kcal": 420, "p": 32, "f": 9, "c": 54}}

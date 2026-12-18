@@ -12,7 +12,10 @@ const base = fm.joinPath(fm.temporaryDirectory(), "ScriptPlate-Test");
 let folder, time;          // changed by the tests
 let passed = 0, failed = 0;
 
-const storeOn = (device) => createStore({ fm, documents: folder, device, now: () => new Date(time) });
+let web = {};              // answer of Open Food Facts
+const storeOn = (device) => createStore({
+  fm, documents: folder, device, now: () => new Date(time), language: "de", fetchJSON: async () => web,
+});
 const file = (...names) => ["ScriptPlate", ...names].reduce((p, n) => fm.joinPath(p, n), folder);
 const lines = (text) => text.trim().split("\n");
 
@@ -203,6 +206,70 @@ await test("answers shortcuts", async () => {
   fm.writeString(file("sync.json"), "{");
   const warned = await phone.handle({ op: "add", meal: bar });
   equal([warned.ok, !!warned.warning], [true, true], "logged despite a sync problem");
+});
+
+await test("scales values and reads the answer of the model", async () => {
+  const phone = storeOn("iPhone");
+  const meal = await phone.add({
+    name: "Curry", calories: 600, protein: 20, fat: 10, carbs: 80, calories_min: 500, calories_max: "700",
+    parts: "Reis 150 g; Curry 350 g", factor: "0,5", portion: "0,5",
+  });
+  equal([meal.kcal, meal.p, meal.f, meal.c, meal.range, meal.parts, meal.portion],
+    [300, 10, 5, 40, [250, 350], ["Reis 150 g", "Curry 350 g"], 0.5], "half portion");
+  const odd = await phone.add({ calories: 100, calories_min: "", calories_max: "unknown", factor: 1.234 });
+  equal([odd.kcal, odd.range], [123.4, undefined], "useless range is skipped");
+});
+
+await test("accepts the request of the shortcut, which is all text", async () => {
+  const phone = storeOn("iPhone");
+  const request = (favorite) => ({ op: "add", health: "yes", favorite, meal: { name: "Skyr", kcal: "63", p: "11", f: "0,2", c: "4",
+    calories_min: "", calories_max: "", parts: "Skyr 180 g", factor: "1,8", portion: "1", src: "barcode:4001234567890" } });
+  const reply = await phone.handle(request("no"));
+  equal([reply.next, reply.meal.kcal, reply.meal.f, reply.meal.health, reply.meal.range], ["sync", 113.4, 0.4, true, undefined], "meal");
+  equal((await phone.favorites()).length, 0, "no favorite");
+  await phone.handle(request("yes"));
+  equal((await phone.favorites()).map((x) => x.kcal), [113.4], "favorite");
+});
+
+await test("reads products by barcode", async () => {
+  const phone = storeOn("iPhone");
+  web = { status: 1, product: { product_name: "Skyr", product_name_de: "Skyr Natur", brands: "Arla, X", serving_quantity: "150",
+    nutriments: { "energy-kcal_100g": 63, proteins_100g: 11, fat_100g: 0.2, carbohydrates_100g: 4 } } };
+  equal(await phone.product("4001234567890"),
+    { name: "Skyr Natur (Arla)", kcal: 63, p: 11, f: 0.2, c: 4, grams: 150, src: "barcode:4001234567890" }, "product");
+  web = { product: { product_name: "Saft", nutriments: { energy_100g: 418.4 } } };
+  equal([(await phone.product("4001234567890")).kcal, (await phone.product("4001234567890")).grams], [100, 100], "kJ only");
+  web = { product: { product_name: "Wasser", nutriments: {} } };
+  equal((await phone.handle({ op: "barcode", code: "4001234567890" })).found, "no", "no calories");
+  web = { status: 0 };
+  equal((await phone.handle({ op: "barcode", code: "4001234567890" })).found, "no", "unknown product");
+  equal((await phone.handle({ op: "barcode", code: "https://example.com" })).found, "no", "QR code");
+});
+
+await test("offers favorites and recent meals", async () => {
+  const phone = storeOn("iPhone");
+  equal((await phone.handle({ op: "choices" })).found, "no", "empty");
+  await phone.handle({ op: "add", meal: { ...bar, name: "Riegel Nr. 1" }, favorite: true });
+  await phone.add(curry);
+  await phone.add({ ...curry, kcal: 700 });
+  const reply = await phone.handle({ op: "choices" });
+  equal(reply.labels.length, 2, "no duplicates");
+  equal(reply.labels[0], "★ Riegel Nr  1 · 180 kcal", "favorite without a dot");
+  equal(reply.choices[reply.labels[0]].p, 20, "values");
+  equal(reply.labels.every((l) => reply.choices[l]), true, "every label has a meal");
+});
+
+await test("keeps the old widget up to date without a sync", async () => {
+  time = Date.now();
+  const phone = storeOn("iPhone");
+  const path = fm.joinPath(folder, "kcal.json");
+  fm.writeString(path, '{"Intake":"1688","TodayIntake":"645,5","TodayProtein":"20"}');
+  const reply = await phone.handle({ op: "add", meal: curry, health: true });
+  equal(reply.next, "done", "second meal of the day");
+  equal(JSON.parse(fm.readString(path)), { Intake: "1688", TodayIntake: 1285.5, TodayProtein: 48 }, "added");
+  time = Date.now() + 864e5;
+  equal((await phone.handle({ op: "add", meal: curry, health: true })).next, "sync", "first meal of the day");
+  equal(JSON.parse(fm.readString(path)).TodayIntake, 1285.5, "left to the sync");
 });
 
 fm.remove(base);

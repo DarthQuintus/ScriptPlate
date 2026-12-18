@@ -16,7 +16,7 @@
 //   const store = importModule("ScriptPlate-Store").createStore();
 //   const meal = await store.add({ name: "Muesli", kcal: 420, p: 32, f: 9, c: 54 });
 //
-// Use from a shortcut: "Run Script" with a dictionary as parameter, e.g.
+// Use from a shortcut: "Run Script" with a dictionary as input, e.g.
 //   {"op": "add", "meal": {...}, "health": true}
 // The reply is a dictionary with "ok", "runSync" and the result (see handle()).
 //
@@ -24,6 +24,8 @@
 
 const FOLDER = "ScriptPlate";
 const HISTORY_DAYS = 35;          // how far back edits and unsynced meals are searched
+const RECENT_DAYS = 7;            // meals offered again next to the favorites
+const FOOD_URL = "https://world.openfoodfacts.org/api/v2/product/";
 
 const DEFAULT_SETTINGS = {
   targetDeficit: 500,             // kcal per day
@@ -60,29 +62,36 @@ function timestamp(value, now) {
 
 // ---------- Values ----------
 // Shortcuts may pass numbers as text, with a decimal comma on German devices
-function number(value, label) {
+function rawNumber(value, label) {
   const n = typeof value === "number" ? value : parseFloat(String(value).trim().replace(",", "."));
   if (!Number.isFinite(n) || n < 0) throw new Error(`Invalid value for ${label}: ${value}`);
+  return n;
+}
+function tenth(n) {
   return Math.round(n * 10) / 10;
 }
 const ALIASES = { kcal: "calories", p: "protein", f: "fat", c: "carbs" };
 
-// Checks the fields that are present and returns them in log format
+// Checks the fields that are present and returns them in log format.
+// "factor" multiplies all values, e.g. 1.8 for 180 g with values per 100 g.
 function cleanFields(input) {
   const out = {};
+  const factor = input.factor == null || input.factor === "" ? 1 : rawNumber(input.factor, "factor");
   for (const [key, alias] of Object.entries(ALIASES)) {
     const value = input[key] ?? input[alias];
-    if (value != null && value !== "") out[key] = number(value, alias);
+    if (value != null && value !== "") out[key] = tenth(rawNumber(value, alias) * factor);
   }
   if (input.name != null) out.name = String(input.name).trim();
   if (input.parts != null) {
-    const parts = Array.isArray(input.parts) ? input.parts : String(input.parts).split("\n");
+    const parts = Array.isArray(input.parts) ? input.parts : String(input.parts).split(/[\n;]/);
     out.parts = parts.map((x) => String(x).trim()).filter(Boolean);
   }
-  if (Array.isArray(input.range) && input.range.length === 2) {
-    out.range = input.range.map((x) => number(x, "range")).sort((a, b) => a - b);
-  }
-  if (input.portion != null && input.portion !== "") out.portion = number(input.portion, "portion");  // already included in the values
+  // The range is only extra information: skip it if the model returned nonsense
+  const range = Array.isArray(input.range) ? input.range : [input.calories_min, input.calories_max];
+  try {
+    if (range.length === 2) out.range = range.map((x) => tenth(rawNumber(x, "range") * factor)).sort((a, b) => a - b);
+  } catch (e) { /* no range */ }
+  if (input.portion != null && input.portion !== "") out.portion = rawNumber(input.portion, "portion");  // already included in the values
   if (input.src) out.src = String(input.src);
   return out;
 }
@@ -94,12 +103,12 @@ function newId(prefix) {
 function sum(meals) {
   const total = { kcal: 0, p: 0, f: 0, c: 0, count: meals.length };
   for (const m of meals) for (const k of ["kcal", "p", "f", "c"]) total[k] += m[k] || 0;
-  for (const k of ["kcal", "p", "f", "c"]) total[k] = Math.round(total[k] * 10) / 10;
+  for (const k of ["kcal", "p", "f", "c"]) total[k] = tenth(total[k]);
   return total;
 }
 function average(days, key) {
   const values = days.map((d) => d[key]).filter((v) => typeof v === "number");
-  return values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : null;
+  return values.length ? tenth(values.reduce((a, b) => a + b, 0) / values.length) : null;
 }
 
 // ---------- Merge ----------
@@ -147,6 +156,12 @@ function createStore(options = {}) {
   const root = fm.joinPath(documents, FOLDER);
   const at = (...names) => names.reduce((path, name) => fm.joinPath(path, name), root);
   const today = () => dayOf(clock());
+  const fetchJSON = options.fetchJSON || ((url) => {
+    const request = new Request(url);
+    request.headers = { "User-Agent": "ScriptPlate/2.0" };
+    request.timeoutInterval = 10;
+    return request.loadJSON();
+  });
 
   // ----- Files -----
   // Files that are not downloaded yet can be listed as ".name.icloud"
@@ -269,13 +284,13 @@ function createStore(options = {}) {
     const end = updated.slice(0, 10) < today() ? updated.slice(0, 10) : today();
     const last = days.filter((d) => d.d >= shiftDay(end, -7) && d.d < end);
     const rest = average(last, "rest"), active = average(last, "active"), kcal = average(last, "kcal");
-    const expenditure = rest == null ? null : Math.round((rest + (active || 0)) * 10) / 10;
+    const expenditure = rest == null ? null : tenth(rest + (active || 0));
     const weights = days.filter((d) => typeof d.weight === "number").sort((a, b) => (a.d < b.d ? -1 : 1));
     return {
       updated, from: shiftDay(end, -7), to: shiftDay(end, -1),
       expenditure, active, kcal,
       p: average(last, "p"), f: average(last, "f"), c: average(last, "c"),
-      deficit: expenditure == null || kcal == null ? null : Math.round((expenditure - kcal) * 10) / 10,
+      deficit: expenditure == null || kcal == null ? null : tenth(expenditure - kcal),
       weight: weights.length ? weights[weights.length - 1].weight : null,
     };
   }
@@ -330,6 +345,25 @@ function createStore(options = {}) {
     if (!all.some((x) => x.id === id)) throw new Error(`Favorite not found: ${id}`);
     writeJSON("favorites.json", all.filter((x) => x.id !== id));
   }
+  // Favorites first, then the meals of the last days, without duplicates.
+  // Labels have no dots: Shortcuts would read "a.b" as key "b" inside of "a".
+  async function choices() {
+    const recent = (await meals(shiftDay(today(), -RECENT_DAYS), today())).reverse().filter((m) => m.name);
+    const all = [
+      ...(await favorites()).map((x) => ({ ...x, src: "favorite:" + x.id, star: "★ " })),
+      ...recent.map((m) => ({ ...m, src: "again:" + m.id, star: "" })),
+    ];
+    const names = new Set(), labels = [], byLabel = {};
+    for (const { name, kcal, p, f, c, parts, src, star } of all) {
+      if (names.has(name)) continue;
+      names.add(name);
+      const label = `${star}${name} · ${Math.round(kcal)} kcal`.replace(/\./g, " ");
+      if (byLabel[label]) continue;
+      labels.push(label);
+      byLabel[label] = { name, kcal, p, f, c, parts: (parts || []).join("; "), src };
+    }
+    return { labels, choices: byLabel };
+  }
   // Creates the folder and the two files if they are missing
   async function setup() {
     fm.createDirectory(at("meals"), true);
@@ -337,6 +371,46 @@ function createStore(options = {}) {
     if (!names.includes("settings.json")) writeJSON("settings.json", DEFAULT_SETTINGS);
     if (!names.includes("favorites.json")) writeJSON("favorites.json", []);
     return root;
+  }
+
+  // ----- Barcode -----
+  // Values per 100 g from Open Food Facts, or null if the product is unknown
+  // or has no calories. "grams" is the serving size, as a suggestion.
+  async function product(barcode) {
+    const code = String(barcode ?? "").trim();
+    if (!/^\d{8,14}$/.test(code)) return null;
+    const language = options.language || String(Device.language()).slice(0, 2);
+    const fields = `product_name,product_name_${language},brands,serving_quantity,nutriments`;
+    const item = (await fetchJSON(`${FOOD_URL}${code}.json?fields=${fields}`))?.product;
+    const n = item?.nutriments || {};
+    const value = (x) => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
+    const kj = value(n.energy_100g);
+    const kcal = value(n["energy-kcal_100g"]) ?? (kj == null ? null : kj / 4.184);
+    if (kcal == null) return null;
+    const brand = String(item.brands || "").split(",")[0].trim();
+    const title = String(item[`product_name_${language}`] || item.product_name || "").trim();
+    const name = title && brand && !title.toLowerCase().includes(brand.toLowerCase()) ? `${title} (${brand})` : title || brand || code;
+    const grams = value(item.serving_quantity);
+    return {
+      name, kcal: tenth(kcal), p: value(n.proteins_100g) ?? 0, f: value(n.fat_100g) ?? 0, c: value(n.carbohydrates_100g) ?? 0,
+      grams: grams > 0 ? grams : 100, src: "barcode:" + code,
+    };
+  }
+
+  // ----- Old widget -----
+  // Until the widget reads the log, it gets today's totals from kcal.json. The
+  // sync reads them from Health; without a sync the new meal is added here.
+  async function addToOldWidget(meal) {
+    if (!meal.health || meal.t.slice(0, 10) !== today()) return;
+    const text = await read(documents, "kcal.json");
+    if (text == null) return;
+    const data = JSON.parse(text);
+    const keys = { kcal: ["TodayIntake", "HeuteAufnahme"], p: ["TodayProtein", "HeuteProtein"], f: ["TodayFat", "HeuteFett"], c: ["TodayCarbs", "HeuteKohlenhydrate"] };
+    for (const [field, names] of Object.entries(keys)) {
+      const name = names.find((x) => x in data);
+      if (name) data[name] = tenth((parseFloat(String(data[name]).replace(",", ".")) || 0) + meal[field]);
+    }
+    fm.writeString(fm.joinPath(documents, "kcal.json"), JSON.stringify(data));
   }
 
   // ----- CSV -----
@@ -376,13 +450,25 @@ function createStore(options = {}) {
 
   // ----- Shortcuts -----
   // Never throws: the shortcut has usually written to Apple Health already and
-  // should be able to show the error.
+  // should be able to show the error. Shortcuts turns true/false into words of
+  // the device language, so "next" ("sync", "done" or "error") and "found"
+  // ("yes" or "no") are there for its conditions.
   async function handle(request) {
     try {
       const r = typeof request === "string" ? JSON.parse(request) : request || {};
       const reply = { ok: true };
       switch (r.op) {
         case "add": reply.meal = await add(r.meal, { health: isTrue(r.health) }); break;
+        case "barcode": {
+          reply.product = await product(r.code);
+          reply.found = reply.product ? "yes" : "no";
+          return reply;
+        }
+        case "choices": {
+          Object.assign(reply, await choices());
+          reply.found = reply.labels.length ? "yes" : "no";
+          return reply;
+        }
         case "update": reply.meal = await update(r.id, r.changes || {}); break;
         case "delete": reply.meal = await remove(r.id); break;
         case "day": reply.meals = await meals(r.day || today()); reply.totals = sum(reply.meals); break;
@@ -396,20 +482,23 @@ function createStore(options = {}) {
       // The request itself is done, so a problem here must not look like a failure
       // (the meal would be logged twice on the next try)
       try {
+        if (r.op === "add" && isTrue(r.favorite)) await saveFavorite(reply.meal);
         reply.runSync = await runSync();
+        if (r.op === "add" && !reply.runSync) await addToOldWidget(reply.meal);
       } catch (e) {
-        reply.runSync = false;
+        reply.runSync = reply.runSync || false;
         reply.warning = e.message;
       }
+      reply.next = reply.runSync ? "sync" : "done";
       return reply;
     } catch (e) {
-      return { ok: false, error: e.message, runSync: false };
+      return { ok: false, error: e.message, runSync: false, next: "error", found: "no" };
     }
   }
 
   return {
     device, root, setup, add, update, remove, meals, totals, week, healthDays, pending, runSync,
-    settings, saveSettings, favorites, saveFavorite, removeFavorite, exportCSV, handle,
+    settings, saveSettings, favorites, saveFavorite, removeFavorite, choices, product, exportCSV, handle,
   };
 }
 // Shortcuts passes booleans as true, 1 or text, depending on how they were set
@@ -421,17 +510,35 @@ module.exports = { createStore, DEFAULT_SETTINGS, dayOf, shiftDay };
 
 // ---------- Run directly ----------
 // From a shortcut: answer the request. In the app: create the folder and show
-// the status. Skipped when another script loads this file with importModule.
-async function main() {
-  const store = createStore();
-  if (args.shortcutParameter != null) {
-    Script.setShortcutOutput(await store.handle(args.shortcutParameter));
-  } else {
-    console.log(`Folder: ${await store.setup()}`);
-    console.log(JSON.stringify({ device: store.device, today: await store.totals(), runSync: await store.runSync() }, null, 2));
+// the status.
+
+// The Scriptable actions pass the dictionary in different ways (as an object or
+// as text), so look for the first input with an "op".
+function findRequest() {
+  const inputs = [args.shortcutParameter, ...(args.plainTexts || []), ...(args.all || [])];
+  for (const input of inputs) {
+    let value = input;
+    if (typeof value === "string") {
+      try { value = JSON.parse(value); } catch (e) { continue; }
+    }
+    if (value && value.op) return value;
   }
+  return null;
 }
-const ownName = String(module.filename || "").split("/").pop().replace(/\.js$/, "");
-if (ownName === Script.name()) {
-  main().catch((e) => console.error(e)).finally(() => Script.complete());
+async function main(request) {
+  const store = createStore();
+  if (request || !config.runsInApp) {
+    const reply = await store.handle(request);
+    Script.setShortcutOutput(reply);
+    return reply;
+  }
+  console.log(`Folder: ${await store.setup()}`);
+  console.log(JSON.stringify({ device: store.device, today: await store.totals(), runSync: await store.runSync() }, null, 2));
+}
+// Another script that loads this file with importModule has its own name and no
+// request. "return" makes Scriptable wait for the result; a top-level await is
+// not possible in a file that is also loaded as a module.
+const startRequest = findRequest();
+if (startRequest || !Script.name() || Script.name() === "ScriptPlate-Store") {
+  return main(startRequest).finally(() => Script.complete());
 }

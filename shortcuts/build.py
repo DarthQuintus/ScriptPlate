@@ -5,11 +5,14 @@
 
 Steps:
 1. Compile with Cherri (unsigned).
-2. Fix numbers in Health filters: Cherri reads dictionary literals as JSON
+2. Unpack raw parameters: Cherri 2.4 turns dictionary literals in custom
+   actions into the format of the "Dictionary" action. Health, file and
+   "Run Shortcut" parameters have to stay plain dictionaries.
+3. Fix numbers in Health filters: Cherri reads dictionary literals as JSON
    and writes every number as a decimal (4.0). iOS saves these filter values
    as whole numbers (4), and the "Weight" filter is not recognized otherwise
    (it falls back to "Steps, last 7 days").
-3. Sign: on macOS with `shortcuts sign`, elsewhere with RoutineHub's
+4. Sign: on macOS with `shortcuts sign`, elsewhere with RoutineHub's
    signing service (HubSign, the same service Cherri uses on Linux).
 
 Needs Cherri (https://cherrilang.org), Python 3 and curl.
@@ -25,6 +28,34 @@ import tempfile
 HUBSIGN_URL = "https://hubsign.routinehub.services/sign"
 
 
+# Parameters that Shortcuts expects as plain dictionaries
+RAW_PARAMETERS = ("WFQuantitySampleQuantity", "WFContentItemFilter", "WFWorkflow", "WFFolder", "WFFile")
+
+
+def unpack(value):
+    """Turn the format of the "Dictionary" action back into plain values, recursively."""
+    if isinstance(value, list):
+        return [unpack(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    kind = value.get("WFSerializationType")
+    if kind in ("WFDictionaryFieldValue", "WFArrayParameterState", "WFNumberSubstitutableState"):
+        return unpack(value["Value"])
+    if kind == "WFTextTokenString" and not value["Value"].get("attachmentsByRange"):
+        return value["Value"]["string"]
+    if "WFDictionaryFieldValueItems" in value:
+        return {unpack(i["WFKey"]): unpack(i["WFValue"]) for i in value["WFDictionaryFieldValueItems"]}
+    return {k: unpack(v) for k, v in value.items()}
+
+
+def unpack_raw_parameters(shortcut):
+    for action in shortcut["WFWorkflowActions"]:
+        params = action.get("WFWorkflowActionParameters", {})
+        for key in RAW_PARAMETERS:
+            if key in params:
+                params[key] = unpack(params[key])
+
+
 def to_int(value):
     """Turn whole-number floats into ints, recursively."""
     if isinstance(value, dict):
@@ -38,7 +69,7 @@ def to_int(value):
 
 def fix_filters(shortcut):
     for action in shortcut["WFWorkflowActions"]:
-        params = action["WFWorkflowActionParameters"]
+        params = action.get("WFWorkflowActionParameters", {})
         if "WFContentItemFilter" in params:
             params["WFContentItemFilter"] = to_int(params["WFContentItemFilter"])
 
@@ -80,6 +111,7 @@ def main():
         if os.path.exists(unsigned):
             os.remove(unsigned)
 
+    unpack_raw_parameters(shortcut)
     fix_filters(shortcut)
     xml = plistlib.dumps(shortcut, fmt=plistlib.FMT_XML)
     out_path = os.path.join(folder, name + ".shortcut")
