@@ -1,0 +1,211 @@
+// ScriptPlate – tests for ScriptPlate-Store.js
+//
+// Works in a temporary folder, your real data is not touched.
+// On iPhone/iPad: copy this file next to ScriptPlate-Store.js and run it in Scriptable.
+// On a Mac with the ScriptX command line, from the repository folder:
+//   scriptx run tests/ScriptPlate-Test --root . --no-ui
+
+const { createStore, shiftDay } = importModule("ScriptPlate-Store");
+
+const fm = FileManager.local();
+const base = fm.joinPath(fm.temporaryDirectory(), "ScriptPlate-Test");
+let folder, time;          // changed by the tests
+let passed = 0, failed = 0;
+
+const storeOn = (device) => createStore({ fm, documents: folder, device, now: () => new Date(time) });
+const file = (...names) => ["ScriptPlate", ...names].reduce((p, n) => fm.joinPath(p, n), folder);
+const lines = (text) => text.trim().split("\n");
+
+function equal(actual, expected, what) {
+  const a = JSON.stringify(actual), e = JSON.stringify(expected);
+  if (a !== e) throw new Error(`${what}: expected ${e}, got ${a}`);
+}
+async function fails(promise, what) {
+  let error = null;
+  try { await promise; } catch (e) { error = e; }
+  if (!error) throw new Error(`${what}: expected an error`);
+}
+async function test(name, run) {
+  folder = fm.joinPath(base, String(passed + failed));
+  fm.createDirectory(folder, true);
+  time = "2026-12-18T12:30:00";
+  try {
+    await run();
+    passed++;
+    console.log(`✓ ${name}`);
+  } catch (e) {
+    failed++;
+    console.error(`✗ ${name}\n  ${e.message}`);
+  }
+}
+function writeHealth(updated, days = []) {
+  fm.createDirectory(file(), true);
+  fm.writeString(file("health.json"), JSON.stringify({ updated, days }));
+}
+const curry = { name: "Linsencurry mit Reis", kcal: 640, p: 28, f: 18, c: 86, range: [760, 520], parts: ["Linsencurry 350 g", "Reis 150 g"] };
+const bar = { name: "Proteinriegel", kcal: 180, p: 20, f: 6, c: 12 };
+
+if (fm.fileExists(base)) fm.remove(base);
+
+await test("merges the entries of two devices", async () => {
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
+  await phone.add({ ...curry, t: "2026-12-18T12:30:00" }, { health: true });
+  await mac.add({ ...bar, t: "2026-12-18T07:45:00" });
+  equal(fm.listContents(file("meals", "2026-12")).sort(), ["2026-12-18.Mac.jsonl", "2026-12-18.iPhone.jsonl"], "files");
+  for (const store of [phone, mac]) {
+    equal((await store.meals()).map((m) => [m.name, m.dev, m.health]),
+      [["Proteinriegel", "Mac", false], ["Linsencurry mit Reis", "iPhone", true]], "order");
+    equal(await store.totals(), { kcal: 820, p: 48, f: 24, c: 98, count: 2 }, "totals");
+  }
+  equal((await phone.meals())[1].range, [520, 760], "range");
+});
+
+await test("changes and deletes meals of another device", async () => {
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
+  const a = await phone.add(curry, { health: true });
+  const b = await phone.add(bar);
+  await mac.update(a.id, { kcal: 700 });
+  await phone.update(a.id, { name: "Curry" });
+  await mac.remove(b.id);
+  const meals = await phone.meals();
+  equal(meals.map((m) => [m.id, m.v, m.name, m.kcal, m.p, m.health]), [[a.id, 3, "Curry", 700, 28, true]], "meals");
+  equal(lines(fm.readString(file("meals", "2026-12", "2026-12-18.iPhone.jsonl"))).length, 3, "log is append-only");
+  await fails(phone.update(b.id, { kcal: 1 }), "deleted meal");
+  await fails(phone.remove("m_unknown"), "unknown meal");
+});
+
+await test("resolves simultaneous changes the same way on every device", async () => {
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
+  const meal = await phone.add(curry);
+  const path = (device) => file("meals", "2026-12", `2026-12-18.${device}.jsonl`);
+  const version = (kcal, dev, changed) => JSON.stringify({ ...meal, v: 2, kcal, dev, changed }) + "\n";
+  fm.writeString(path("Mac"), version(500, "Mac", "2026-12-18T14:00:00+01:00"));
+  fm.writeString(path("iPad"), version(600, "iPad", "2026-12-18T13:00:00+01:00"));
+  equal((await phone.meals())[0].kcal, 500, "later change wins");
+  equal((await mac.meals())[0].kcal, 500, "same result");
+});
+
+await test("moves a meal to another day and back", async () => {
+  const phone = storeOn("iPhone");
+  const meal = await phone.add(bar);
+  await phone.update(meal.id, { t: "2026-11-30T23:50:00" });
+  equal((await phone.meals("2026-12-18")).length, 0, "old day");
+  equal((await phone.meals("2026-11-30")).length, 1, "new day");
+  equal((await phone.meals("2026-11-01", "2026-12-31")).length, 1, "both months");
+  await phone.update(meal.id, { t: "2026-12-18T10:00:00" });
+  equal((await phone.meals("2026-12-18")).length, 1, "moved back");
+  equal((await phone.meals("2026-11-30")).length, 0, "gone from the other day");
+});
+
+await test("keeps the rest of a day with a damaged line", async () => {
+  const phone = storeOn("iPhone");
+  await phone.add(bar);
+  const path = file("meals", "2026-12", "2026-12-18.iPhone.jsonl");
+  fm.writeString(path, fm.readString(path) + '{"id":"m_half","kc');
+  await phone.add(curry);
+  equal((await phone.meals()).map((m) => m.kcal), [180, 640], "meals");
+});
+
+await test("checks values", async () => {
+  const phone = storeOn("iPhone");
+  const meal = await phone.add({ name: " Skyr ", calories: "120,5", protein: "22", fat: "", carbs: 8 });
+  equal([meal.name, meal.kcal, meal.p, meal.f, meal.c], ["Skyr", 120.5, 22, 0, 8], "text numbers");
+  await fails(phone.add({ name: "x" }), "no calories");
+  await fails(phone.add({ kcal: "many" }), "not a number");
+  await fails(phone.add({ kcal: -5 }), "negative");
+  await fails(phone.add({ kcal: 5, t: "lunchtime" }), "time");
+  equal((await phone.meals()).length, 1, "nothing written for invalid input");
+});
+
+await test("reports runSync", async () => {
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
+  equal(await phone.runSync(), true, "no file yet");
+  writeHealth("2026-12-17T23:59:00+01:00");
+  equal(await phone.runSync(), true, "yesterday");
+  writeHealth("2026-12-18T07:45:00+01:00");
+  equal(await phone.runSync(), false, "today");
+  await phone.add(curry, { health: true });
+  equal(await phone.runSync(), false, "meal is in Health");
+  time = "2026-12-18T16:10:00";
+  const fromMac = await mac.add({ ...bar, t: "2026-12-16T20:00:00" });
+  equal((await phone.pending()).map((m) => m.id), [fromMac.id], "pending");
+  equal(await phone.runSync(), true, "meal from the Mac is waiting");
+  fm.writeString(file("sync.json"), JSON.stringify({ ids: [fromMac.id] }));
+  equal(await phone.runSync(), false, "meal from the Mac is synced");
+  const deleted = await mac.add(bar);
+  await mac.remove(deleted.id);
+  equal(await phone.runSync(), false, "deleted before the sync");
+  time = "2026-12-19T00:10:00";
+  equal(await phone.runSync(), true, "after midnight");
+  time = "2026-12-18T16:10:00";
+  fm.writeString(file("health.json"), '{"updated":');
+  equal(await phone.runSync(), true, "damaged file");
+});
+
+await test("uses the date of kcal.json until health.json exists", async () => {
+  time = Date.now();
+  const phone = storeOn("iPhone");
+  fm.writeString(fm.joinPath(folder, "kcal.json"), "{}");
+  equal(await phone.runSync(), false, "written today");
+  time = Date.now() + 864e5;
+  equal(await phone.runSync(), true, "written yesterday");
+});
+
+await test("calculates the 7-day balance", async () => {
+  const phone = storeOn("iPhone");
+  equal(await phone.week(), null, "no data");
+  const days = [];
+  for (let i = 0; i <= 8; i++) days.push({ d: shiftDay("2026-12-18", -i), rest: 2000, active: 400, kcal: 2100, p: 140, f: 70, c: 200, weight: 82 + i / 10 });
+  days[0] = { d: "2026-12-18", rest: 500, active: 10, kcal: 300 };      // today does not count
+  days[8].kcal = 9000;                                                  // neither does day 8
+  days[3] = { d: "2026-12-15", rest: 2000, active: 400 };               // nothing logged: left out
+  writeHealth("2026-12-18T07:45:00+01:00", days);
+  const week = await phone.week();
+  equal([week.from, week.to, week.expenditure, week.kcal, week.deficit, week.p, week.weight],
+    ["2026-12-11", "2026-12-17", 2400, 2100, 300, 140, 82.1], "week");
+});
+
+await test("stores settings and favorites", async () => {
+  const phone = storeOn("iPhone");
+  await phone.setup();
+  await phone.saveSettings({ targetDeficit: 300 });
+  await phone.setup();
+  equal((await phone.settings()).targetDeficit, 300, "setup keeps settings");
+  const favorite = await phone.saveFavorite(await phone.add(bar));
+  await phone.saveFavorite({ ...bar, kcal: 190 });
+  equal((await phone.favorites()).map((f) => [f.id, f.kcal]), [[favorite.id, 190]], "same name replaces");
+  await phone.removeFavorite(favorite.id);
+  equal(await phone.favorites(), [], "removed");
+});
+
+await test("exports CSV", async () => {
+  const phone = storeOn("iPhone");
+  writeHealth("2026-12-18T07:45:00+01:00", [{ d: "2026-12-17", rest: 1980.5, active: 410, kcal: 2050, weight: 82.4 }]);
+  await phone.add({ ...curry, name: 'Curry "rot", scharf' });
+  await phone.add({ ...bar, name: "=1+1" });
+  const rows = lines(await phone.exportCSV({ separator: ";" })).map((r) => r.trim());
+  equal(rows.length, 5, "rows");
+  equal(rows[1], "day;2026-12-17;;;2050;;;;;;;;1980,5;410;82,4;;;", "day from Health");
+  equal(rows[2].startsWith("day;2026-12-18;;;820;48;24;98;"), true, "day from the log");
+  equal(rows[3].includes(';"Curry ""rot"", scharf";640;'), true, "quotes");
+  equal(rows[4].includes(";'=1+1;"), true, "formula");
+});
+
+await test("answers shortcuts", async () => {
+  const phone = storeOn("iPhone");
+  writeHealth("2026-12-18T07:45:00+01:00");
+  const added = await phone.handle(JSON.stringify({ op: "add", meal: curry, health: 1 }));
+  equal([added.ok, added.meal.health, added.runSync], [true, true, false], "add");
+  equal((await phone.handle({ op: "day" })).totals.kcal, 640, "day");
+  equal((await phone.handle({ op: "add", meal: {} })).ok, false, "invalid meal");
+  equal((await phone.handle({ op: "dance" })).ok, false, "unknown op");
+  equal((await phone.handle("{")).ok, false, "invalid JSON");
+  fm.writeString(file("sync.json"), "{");
+  const warned = await phone.handle({ op: "add", meal: bar });
+  equal([warned.ok, !!warned.warning], [true, true], "logged despite a sync problem");
+});
+
+fm.remove(base);
+console.log(`${passed} passed, ${failed} failed`);
+if (failed) throw new Error(`${failed} tests failed`);
+Script.complete();

@@ -201,6 +201,36 @@ python3 build.py "Kcal Deficit.cherri"
 [`build.py`](../shortcuts/build.py) needs Cherri, Python 3 and curl. It compiles the file with Cherri, turns the numbers in the Health filters into whole numbers (Cherri writes them as decimals like `4.0`, and iOS then does not recognize the *Weight* filter), and signs the result. iOS only imports signed shortcuts: on a Mac the script uses the built-in `shortcuts sign` command, on other systems RoutineHub's signing service (HubSign).
 Cherri has no built-in Health actions yet, so `Find Health Samples`, `Log Health Sample`, `Calculate Statistics` and the Scriptable target folder of `Save File` are declared as custom actions with their raw Shortcuts parameters at the top of each file.
 
+## The data store (`ScriptPlate-Store.js`)
+
+The first building block of ScriptPlate v2 (see the [concept](konzept-v2.html), in German). The widget and the shortcuts do **not** use it yet; they still work with `kcal.json` as described above.
+
+It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
+
+| File | Content |
+|---|---|
+| `meals/2026-12/2026-12-18.iPhone.jsonl` | one meal per line, one file per day and device |
+| `health.json` | daily values from Apple Health: `{"updated": …, "days": [{"d", "rest", "active", "kcal", "p", "f", "c", "weight"}]}` (will be written by the sync shortcut) |
+| `sync.json` | `{"ids": […]}`: meals the sync has copied to Apple Health (will be written by the sync shortcut) |
+| `favorites.json` | favorite meals |
+| `settings.json` | `targetDeficit` (kcal per day), `proteinPerKg`, `fatPerKg`, `targetWeight` |
+
+- The log is append-only. A change is a new line with the same `id` and a higher version `v`, a deletion is a line with `"deleted": true`. The highest version wins; if two devices wrote the same version, the later change wins.
+- Each device writes only its own files, so iCloud has no conflicts to resolve.
+- Run the script once in Scriptable to create the folder, `settings.json` and `favorites.json`.
+
+**From a script:** `importModule("ScriptPlate-Store").createStore()` returns the functions `add`, `update`, `remove`, `meals`, `totals`, `week`, `pending`, `runSync`, `settings`, `favorites`, `exportCSV` and a few more.
+
+**From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `favorites`, `csv` or `status`:
+
+```json
+{"op": "add", "health": true, "meal": {"name": "Muesli", "kcal": 420, "p": 32, "f": 9, "c": 54}}
+```
+
+The reply contains `ok` (with `error` if something went wrong), the result, and `runSync`. `runSync` is true if `health.json` is not from today or if meals are waiting to be copied to Apple Health. Until `health.json` exists, the modification date of `kcal.json` counts.
+
+**Tests:** [`tests/ScriptPlate-Test.js`](../tests/ScriptPlate-Test.js) runs in Scriptable or ScriptX, in a temporary folder.
+
 ## Settings in the script
 
 | Constant | Default | Meaning |
