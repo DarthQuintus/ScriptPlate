@@ -2,7 +2,7 @@
 // build.py puts it into ScriptPlate.js as the function showWidget().
 //
 // It only reads files: health.json, the meal log and settings.json. Tapping it
-// opens the app.
+// opens the app. On a Mac, the large widget also has buttons for favorites.
 
 // ---------- Settings ----------
 const STALE_HOURS = 26;           // data older than this is marked orange
@@ -78,6 +78,16 @@ let today = null;                 // today's totals
 let updatedAt = null, error = null;
 
 const store = createStore();
+// Only in ScriptX on a Mac: a button logs a favorite, then the widget is drawn again
+const BUTTONS = 3;
+let favorites = [], actionError = null;
+if (ON_MAC && args.widgetAction?.id?.startsWith("log:")) {
+  try {
+    await store.logFavorite(args.widgetAction.id.slice(4));
+  } catch (e) {
+    actionError = e.message;
+  }
+}
 try {
   await load();
 } catch (e) {
@@ -97,6 +107,7 @@ async function load() {
   updatedAt = new Date(week.updated);
   // If a file of the log cannot be loaded, show "–" instead of a total that is too low
   today = { intake: null, protein: null, fat: null, carbs: null };
+  if (ON_MAC) favorites = (await store.favorites().catch(() => [])).slice(0, BUTTONS);
   try {
     const t = await store.totals();
     today = { intake: t.kcal, protein: t.p, fat: t.f, carbs: t.c };
@@ -401,6 +412,11 @@ if (family === "accessoryRectangular" || family === "accessoryInline") {
           Font.mediumSystemFont(14), C.sub);
       if (refWeight == null) {
         txt(w, T.noWeight, Font.systemFont(12), C.orange, 2);
+      }
+      if (actionError) txt(w, actionError, Font.systemFont(12), C.orange, 2);
+      for (const x of favorites) {
+        w.addSpacer(6);
+        w.addButton(`+ ${x.name} · ${fmt(x.kcal)} kcal`, { id: `log:${x.id}` });
       }
       w.addSpacer();
     }
