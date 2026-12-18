@@ -12,14 +12,15 @@ Apple Health ◀─▶ sync ◀─▶ ScriptPlate.js ──▶ health.json ─�
 Log a meal (iPhone, iPad, Mac) ─▶ ScriptPlate.js ──▶ meal log ─┘
 ```
 
-### One script, built from four files
+### One script, built from five files
 
-Only `ScriptPlate.js` is installed. It looks at how it was started: as a widget, from a shortcut (a request with `op`), or in Scriptable, which opens the app. [`build.py`](../build.py) puts it together:
+Only `ScriptPlate.js` is installed. It looks at how it was started: as a widget, from a shortcut (a request with `op`), for the menu bar or on a schedule (both only on a Mac), or in Scriptable, which opens the app. [`build.py`](../build.py) puts it together:
 
 | Source | Content |
 |---|---|
 | [`src/main.js`](../src/main.js) | settings, start, frame for the other files |
 | [`src/store.js`](../src/store.js) | reads and writes all files, calculates the totals |
+| [`src/mac.js`](../src/mac.js) | Mac only: Claude, menu bar, tools for AI apps, weekly review |
 | [`src/widget.js`](../src/widget.js) | widget |
 | [`src/app.js`](../src/app.js) | app |
 
@@ -169,13 +170,23 @@ Cherri has no built-in Health actions yet, so `Find Health Samples`, `Log Health
 
 It has two parts. `ui()` is the page and runs inside a `WebView`. The rest runs in Scriptable: it reads and writes the files through the store and starts the shortcuts. The page has no access to Scriptable, so it collects its requests in a list. The script fetches the list about five times per second (`App.poll()`) and answers with the complete new state (`App.update()`).
 
-- **+ Meal** starts the shortcut with a `CallbackURL`, and Shortcuts returns to the app afterwards. The app also reloads the log whenever it becomes visible again, because the callback is lost if you switch back by hand.
+- **+ Meal** (iPhone and iPad) starts the shortcut with a `CallbackURL`, and Shortcuts returns to the app afterwards. The app also reloads the log whenever it becomes visible again, because the callback is lost if you switch back by hand.
 - **Favorites** go straight to the log with `"health": false`, then the app starts the shortcut with `sync`, which copies them to Apple Health and marks them as synced. If that fails, the meal stays marked as waiting and the next sync copies it. After a sync that was left early, the app waits one minute before it starts another one, so that two runs cannot write the same meal. On a Mac, the meal waits for the next sync on the iPhone or iPad.
 - **Weight** takes the same way as a favorite. The app and the widget use it at once. As soon as a later sync has read Apple Health, only the value there counts, so you correct a wrong weight in the Health app.
 - **Changes** only affect the log. If the meal is in Apple Health already, the app explains that and opens the Health app. Typing in other calories removes the estimated range, a portion factor scales it.
-- **What should I eat?** lists up to three favorites or meals of the last 7 days that fit into the remaining calories, whole or as a half portion, sorted by how much of the missing protein they cover (`suggest` in the store). *Ask Apple Intelligence* sends what is left and up to 15 known meals to the shortcut, which returns the answer as text.
+- **What should I eat?** lists up to three favorites or meals of the last 7 days that fit into the remaining calories, whole or as a half portion, sorted by how much of the missing protein they cover (`suggest` in the store). *Ask Apple Intelligence* sends what is left and up to 15 known meals to the shortcut, which returns the answer as text. On a Mac, the button asks Claude.
 - **Your expenditure** (`ownExpenditure`): average intake − weight change per day × 7,700 kcal. The weight change is the slope of a line through all weights of the last 35 days; the ± value is twice its standard error. It is only shown with at least 8 weights over at least 21 days and meals on at least 80 % of these days. Days that were logged only partly make the result too low.
 - **CSV**: comma-separated, or with semicolons and decimal commas if the app runs in German.
+
+## On a Mac (`src/mac.js`)
+
+The app [ScriptX](https://github.com/DarthQuintus/ScriptX) (0.8.0 or newer) runs the same script on a Mac. It needs no shortcut. Everything in this section is skipped in Scriptable. Meals only go to the log; the iPhone or iPad copies them to Apple Health with its next sync.
+
+- **+ Meal** opens a dialog: a description, up to three photos (choose, drag or paste) or a barcode number. Claude estimates the values (`new AI("claude")`, set up in ScriptX › Settings › AI), and the description and photos go to Anthropic. A correction such as "the hummus was more like 100 g" continues the same conversation. All values can be changed before logging, and you can enter them without AI. The page scales photos down to 1,600 px and passes them to the script as Base64.
+- **Large widget**: up to three buttons for the first favorites. The same favorite counts only once within 10 seconds (`logFavorite` in the store), because the widget shows the result only after a moment.
+- **Menu bar**: right-click the tile › *Run Automatically…* › *Show in Menu Bar*. Shows the 7-day balance and what is left, with today's meals and the favorites in the menu.
+- **Tools for AI apps**: while the app window is open, the Claude app can use `list_meals`, `stats` and `add_meal` (set up in ScriptX › Settings › AI). `add_meal` always asks for confirmation first. What the tools return goes to the AI app.
+- **Weekly review**: add a daily schedule on Sundays in *Run Automatically…*. Every scheduled run sends a notification about the balance, days with enough protein and days more than 500 kcal away from the average. The store calculates these numbers, Claude only writes the text. Without Claude, the notification contains the numbers.
 
 ## The data store (`src/store.js`)
 
@@ -196,7 +207,7 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 - Each device writes only its own files, so iCloud has no conflicts to resolve.
 - Open the app once to create the folder, `settings.json` and `favorites.json`.
 
-**In the code:** `createStore()` returns the functions `add`, `update`, `remove`, `addWeight`, `meals`, `totals`, `week`, `budget`, `ownExpenditure`, `suggest`, `overview`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
+**In the code:** `createStore()` returns the functions `add`, `logFavorite`, `update`, `remove`, `addWeight`, `meals`, `totals`, `week`, `budget`, `ownExpenditure`, `review`, `suggest`, `overview`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
 
 **From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `synced`, `weight`, `health`, `barcode`, `choices`, `favorites`, `csv` or `status`:
 
@@ -206,7 +217,7 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 
 The reply contains `ok` (with `error` if something went wrong), the result, and `runSync`. `runSync` is true if `health.json` is not from today or if meals or weights are waiting to be copied to Apple Health.
 
-**Tests:** [`tests/ScriptPlate-Test.js`](../tests/ScriptPlate-Test.js) runs in ScriptX, in a temporary folder.
+**Tests:** [`tests/ScriptPlate-Test.js`](../tests/ScriptPlate-Test.js) covers the store and `src/mac.js`. It runs in ScriptX, in a temporary folder.
 
 ## Settings in the script
 

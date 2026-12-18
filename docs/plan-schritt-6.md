@@ -1,5 +1,7 @@
 # Plan für Schritt 6: Mac mit ScriptX
 
+**Umgesetzt am 18.12.2026.** Offen ist nur noch der Abschnitt „Danach“.
+
 Stand 18.12.2026. Grundlage: [Konzept](konzept-v2.html) und die ScriptX-Anleitung `docs/scripting.md`, Version 0.8.2.
 
 **Fertig, wenn** die App in ScriptX ohne Kurzbefehl auskommt.
