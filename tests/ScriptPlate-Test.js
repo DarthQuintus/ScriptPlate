@@ -200,6 +200,9 @@ await test("stores settings and favorites", async () => {
   await phone.saveSettings({ targetDeficit: 300 });
   await phone.setup();
   equal((await phone.settings()).targetDeficit, 300, "setup keeps settings");
+  await phone.saveSettings({ targetWeight: 75 });
+  const { settings, weight } = await phone.overview();
+  equal([settings, weight], [{ targetDeficit: 300, proteinPerKg: 2, targetWeight: 75 }, 75], "goals for the app");
   const favorite = await phone.saveFavorite(await phone.add(bar));
   await phone.saveFavorite({ ...bar, kcal: 190 });
   equal((await phone.favorites()).map((f) => [f.id, f.kcal]), [[favorite.id, 190]], "same name replaces");

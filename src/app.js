@@ -52,6 +52,11 @@ const TEXTS = {
     estimate: "Estimate with Claude", estimating: "Claude is estimating …", byHand: "Enter values yourself", foodMissing: "Describe the meal or add a photo.",
     check: "Is this right?", fix: "Correction", fixHint: "The hummus was more like 100 g", fixDo: "Estimate again", amount: "Amount in g",
     kcalBad: "Please enter the calories.",
+    settings: "Goals", planDeficit: "Deficit", planSurplus: "Surplus", perDay: "kcal per day (0 = keep your weight)",
+    proteinGoal: "Protein goal in g per kg body weight", targetWeight: "Target weight in kg (optional)",
+    targetHint: "With a target weight, the protein goal and the ratings use it instead of your current weight.",
+    current: (kg) => `Currently ${kg} kg`, result: "Per day", noResult: "Shown as soon as there is Health data.",
+    planBad: "Please enter 0 to 2000 kcal per day.", proteinBad: "Please enter 0.5 to 4 g protein per kg.",
   },
   de: {
     locale: "de-DE", today: "Heute", yesterday: "Gestern", history: "Verlauf", favorites: "Favoriten",
@@ -98,6 +103,11 @@ const TEXTS = {
     estimate: "Mit Claude schätzen", estimating: "Claude schätzt …", byHand: "Werte selbst eingeben", foodMissing: "Beschreibe die Mahlzeit oder füge ein Foto hinzu.",
     check: "Stimmt das so?", fix: "Korrektur", fixHint: "Der Hummus war eher 100 g", fixDo: "Neu schätzen", amount: "Menge in g",
     kcalBad: "Bitte gib die Kalorien ein.",
+    settings: "Ziele", planDeficit: "Defizit", planSurplus: "Überschuss", perDay: "kcal pro Tag (0 = Gewicht halten)",
+    proteinGoal: "Proteinziel in g pro kg Körpergewicht", targetWeight: "Zielgewicht in kg (optional)",
+    targetHint: "Mit einem Zielgewicht rechnen Proteinziel und Bewertungen damit statt mit deinem aktuellen Gewicht.",
+    current: (kg) => `Aktuell ${kg} kg`, result: "Pro Tag", noResult: "Erscheint, sobald es Health-Daten gibt.",
+    planBad: "Bitte gib 0 bis 2000 kcal pro Tag ein.", proteinBad: "Bitte gib 0,5 bis 4 g Protein pro kg ein.",
   },
 };
 const T = TEXTS[language];
@@ -124,6 +134,10 @@ p{margin:0}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .num{font-family:var(--round);font-weight:700}
 .tabs{display:flex;background:var(--card);border-radius:14px;padding:3px;margin-bottom:12px}
+.top{display:flex;gap:8px;margin-bottom:12px}
+.top .tabs{flex:1;margin:0}
+.gear{width:46px;border-radius:14px;background:var(--card);color:var(--sub);flex:none;display:grid;place-items:center}
+.gear svg{width:22px;height:22px}
 .tabs button{flex:1;text-align:center;min-height:40px;border-radius:11px;color:var(--sub);font-size:15px}
 .tabs [aria-selected=true]{background:var(--card2);color:var(--ink);font-weight:600}
 .hero{display:flex;gap:20px;align-items:flex-end;justify-content:space-between;margin:10px 0 14px}
@@ -588,6 +602,35 @@ function ui(START, T, SCALES, MAC) {
       <button class="btn main" data-do="saveWeight">${T.save}</button><button class="btn" data-do="close">${T.cancel}</button>`);
     $("kg").focus();
   }
+  // ----- Goals -----
+  const exact = (n) => String(n).replace(".", T.locale === "de-DE" ? "," : ".");
+  function settingsSheet() {
+    const { targetDeficit, proteinPerKg, targetWeight } = S.settings, weight = S.latestWeight ?? S.week?.weight;
+    draft = { surplus: targetDeficit < 0 };
+    open(`<h2>${T.settings}</h2>
+      <div class="seg">${[[0, T.planDeficit], [1, T.planSurplus]].map(([x, label]) => `<button data-do="plan" data-x="${x}" aria-pressed="${draft.surplus === !!x}">${label}</button>`).join("")}</div>
+      <label>${T.perDay}<input id="plan" inputmode="numeric" autocomplete="off" value="${exact(Math.abs(targetDeficit ?? 0))}"></label>
+      <label>${T.proteinGoal}<input id="perKg" inputmode="decimal" autocomplete="off" value="${proteinPerKg == null ? "" : exact(proteinPerKg)}"></label>
+      <label>${T.targetWeight}<input id="target" inputmode="decimal" autocomplete="off" placeholder="${weight == null ? "" : T.current(plain(weight))}" value="${targetWeight == null ? "" : exact(targetWeight)}"></label>
+      <p class="sub" style="margin-bottom:12px">${T.targetHint}</p>
+      <p style="margin-bottom:12px" id="result" aria-live="polite"></p>
+      <p class="bad" id="problem" role="alert" style="margin-bottom:12px" hidden></p>
+      <button class="btn main" data-do="saveSettings">${T.save}</button><button class="btn" data-do="close">${T.cancel}</button>`);
+    showResult();
+  }
+  // The values in the sheet, "bad" is the text for the first invalid one
+  function readSettings() {
+    const kcal = parse($("plan").value.trim().replace(/[.,](?=\d{3}$)/, "")), perKg = parse($("perKg").value);
+    const text = $("target").value.trim(), target = text ? parse(text) : null;
+    const bad = kcal == null || kcal > 2000 ? T.planBad : perKg == null || perKg < 0.5 || perKg > 4 ? T.proteinBad
+      : text && (target == null || target < 20 || target > 400) ? T.weightBad : null;
+    return { bad, values: { targetDeficit: draft.surplus && kcal ? -kcal : kcal, proteinPerKg: perKg, targetWeight: target } };
+  }
+  function showResult() {
+    const { bad, values } = readSettings(), weight = values.targetWeight ?? S.latestWeight ?? S.week?.weight, need = S.week?.expenditure;
+    const parts = bad ? [] : [need == null ? null : `${num(need - values.targetDeficit)} kcal`, weight == null ? null : `P ${num(weight * values.proteinPerKg)} g`].filter(Boolean);
+    $("result").innerHTML = `${T.result}: ${parts.length ? `<b class="num">${parts.join(" · ")}</b>` : bad ? "–" : `<span class="sub">${T.noResult}</span>`}`;
+  }
   function ideasSheet() {
     const b = S.budget;
     const intro = b.left == null ? T.ideasUnknown : b.left <= 0 ? T.ideasOver : T.ideasFit(num(b.left), b.proteinLeft > 0 ? num(b.proteinLeft) : null);
@@ -660,6 +703,18 @@ function ui(START, T, SCALES, MAC) {
       close();
       once("weight", { kg });
     },
+    settings: () => { if (S) settingsSheet(); },
+    plan: (d) => {
+      draft.surplus = d.x === "1";
+      for (const b of sheet.querySelectorAll("[data-x]")) b.setAttribute("aria-pressed", String(b.dataset.x === d.x));
+      showResult();
+    },
+    saveSettings: () => {
+      const { bad, values } = readSettings();
+      if (bad) return problem(bad);
+      close();
+      send("settings", { values });
+    },
     ideas: ideasSheet,
     ask: (d, button) => { button.disabled = true; button.textContent = T.asking; send("ask"); },
     health: () => { close(); send("health"); },
@@ -672,6 +727,7 @@ function ui(START, T, SCALES, MAC) {
   });
   sheet.addEventListener("input", (event) => {
     const k = event.target.id;
+    if (["plan", "perKg", "target"].includes(k)) { problem(null); showResult(); }
     if (k === "grams") { const grams = parse(event.target.value); if (grams) setFactor(grams / 100); }
     if (!draft?.meal || !FIELDS.includes(k)) return;
     const value = parse(event.target.value);
@@ -734,7 +790,8 @@ function source(value) {
 function pageHTML(state) {
   return `<!DOCTYPE html><html lang="${language}"><head><meta charset="utf-8"><title>ScriptPlate</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><style>${CSS}</style></head>
-<body><main><div class="tabs" role="tablist" id="tabs"></div><div id="view"></div></main><div class="add" id="add"></div>
+<body><main><div class="top"><div class="tabs" role="tablist" id="tabs"></div>
+<button class="gear" data-do="settings" aria-label="${T.settings}" title="${T.settings}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></button></div><div id="view"></div></main><div class="add" id="add"></div>
 <dialog id="sheet"></dialog><div id="toast" role="status" hidden></div>
 <script>(${ui})(${source(state)},${source(T)},${source({ p: SCALE_PROTEIN, f: SCALE_FAT, colors: SCALE_COLORS })},${ON_MAC})</script></body></html>`;
 }
@@ -850,6 +907,7 @@ async function main() {
     },
     update: ({ id, changes }) => write({ op: "update", id, changes }, T.saved),
     delete: ({ id }) => write({ op: "delete", id }, T.removed),
+    async settings({ values }) { await store.saveSettings(values); call("toast", T.saved); await refresh(); },
     async star({ meal }) { await store.saveFavorite(meal); call("toast", T.starred); await refresh(); },
     async unstar({ id }) { await store.removeFavorite(id); await refresh(); },
     async ask() {

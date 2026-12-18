@@ -558,7 +558,7 @@ function createStore(options = {}) {
   // Everything the app shows
   async function overview() {
     const from = shiftDay(today(), -APP_DAYS);
-    const [w, { targetDeficit, targetWeight }, done, eaten, known, health, waiting] = [
+    const [w, { targetDeficit, proteinPerKg, targetWeight }, done, eaten, known, health, waiting] = [
       await week(), await settings(), await syncedIds(), await meals(from, "9999-12-31"), await repeatable(), await healthDays(),
       [...(await pending()), ...(await pendingWeights())],
     ];
@@ -567,6 +567,7 @@ function createStore(options = {}) {
     const left = await budget({ expenditure: w?.expenditure, weight, kcal: now.kcal, p: now.p });
     return {
       device, today: today(), from, week: w, weight, latestWeight: health.weight, waiting: waiting.length, targetDeficit, budget: left,
+      settings: { targetDeficit, proteinPerKg, targetWeight },
       meals: eaten.map((m) => ({ ...m, inHealth: m.health || done.has(m.id) })),
       days: health.days.filter((d) => d.d >= from && d.d <= today()),
       own: await ownExpenditure(), known, ideas: suggest(known, left),
