@@ -55,25 +55,27 @@ Choose one of the two ways:
 ✅ **ScriptPlate-Widget** now appears in Scriptable.
 For a German widget, change `LANGUAGE = "en"` to `LANGUAGE = "de"` at the top of the script.
 
-### 3. Add the "Kcal Deficit" shortcut
+### 3. Add the "Plate Sync" shortcut
 This shortcut reads Apple Health and hands the numbers to the widget.
 
-1. Open [**Kcal Deficit.shortcut**](shortcuts/Kcal%20Deficit.shortcut) and tap the **download** button (or **View raw**).
-2. Open the downloaded file (Safari downloads or the Files app) and tap **Add Shortcut**. Keep the name **Kcal Deficit**.
-3. Open the shortcut and check the last action **Save File**: the folder must be **iCloud Drive › Scriptable**. If not, tap it and choose that folder.
-4. **Run it once by hand** and tap **Allow** when it asks for access to Health and the Scriptable folder.
+1. Add the script [**ScriptPlate-Store.js**](ScriptPlate-Store.js) to Scriptable, the same way as in step 2. The name must be exactly `ScriptPlate-Store`. Run it once in Scriptable; it creates the folder `ScriptPlate` for your meal log.
+2. Open [**Plate Sync.shortcut**](shortcuts/Plate%20Sync.shortcut) and tap the **download** button (or **View raw**).
+3. Open the downloaded file (Safari downloads or the Files app) and tap **Add Shortcut**. Keep the name **Plate Sync**.
+4. Open the iPhone **Settings › Apps › Shortcuts › Advanced** and turn on **Allow Sharing Large Amounts of Data**. Plate Sync passes about 200 daily values from Health to Scriptable, and iOS blocks that otherwise. The setting applies to all your shortcuts.
+5. **Run it once by hand** and tap **Allow** when it asks for access to Health and Scriptable.
+
+Coming from an older version? Plate Sync replaces the shortcut **Kcal Deficit**, which you can delete.
 
 ### 4. Log your meals ⭐
-1. Add the script [**ScriptPlate-Store.js**](ScriptPlate-Store.js) to Scriptable, the same way as in step 2. The name must be exactly `ScriptPlate-Store`. Run it once in Scriptable; it creates the folder `ScriptPlate` for your meal log.
-2. Add the [**"Nutrition Tracking" shortcut**](shortcuts/Nutrition%20Tracking.shortcut), the same way as in step 3.
+Add the [**"Nutrition Tracking" shortcut**](shortcuts/Nutrition%20Tracking.shortcut), the same way as in step 3.
 
 **How it works:** run the shortcut → choose **Text**, **Photo**, **Text + Photo**, **Barcode** or **Favorite or recent** → check the values → tap **Yes** or another portion size.
-Calories and macros go to Apple Health, and the widget stays up to date. The first meal of the day takes a little longer, because **Kcal Deficit** then updates the 7-day average.
+Calories and macros go to Apple Health, and the widget stays up to date. The first meal of the day takes a little longer, because **Plate Sync** then updates the 7-day average.
 
 To fill your favorites, choose **Yes, and save as favorite** when you log a meal.
 
 On the first run, allow access to the camera, Apple Intelligence, Health and Scriptable.
-If the action **Run Shortcut** near the end is empty, tap it and choose **Kcal Deficit**.
+If the action **Run Shortcut** near the end is empty, tap it and choose **Plate Sync**.
 
 > 💡 **Tip:** Add "Nutrition Tracking" to your home screen or to the Action Button – then logging a meal takes about 10 seconds.
 
@@ -82,10 +84,12 @@ If the action **Run Shortcut** near the end is empty, tap it and choose **Kcal D
 
 That works too, as long as the app writes to Apple Health (check: **Health app → your profile → Apps → your food app → turn on Dietary Energy, Protein, Total Fat and Carbohydrates**).
 
-Because your app does not run Kcal Deficit, let an automation do it:
+Because your app does not run Plate Sync, let an automation do it:
 1. Open Shortcuts → **Automation** → **+** → **App**.
 2. Choose your food app, select **Is Closed** and **Run Immediately**.
-3. Choose the shortcut **Kcal Deficit** as the action.
+3. Choose the shortcut **Plate Sync** as the action.
+
+The 7-day balance then includes your app's data. The values for **today** only include meals logged with Nutrition Tracking.
 
 Do not use a time-of-day automation: Health data cannot be read while the iPhone is locked, so it often fails.
 </details>
@@ -119,10 +123,11 @@ The color levels for protein and fat can be changed as well – see [docs/TECHNI
 
 | What you see | Solution |
 |---|---|
-| "kcal.json is missing – run the shortcut once." | Run **Kcal Deficit** by hand (step 3) and check that **Save File** points to the Scriptable folder. |
+| "kcal.json is missing – run the shortcut once." | Run **Plate Sync** by hand (step 3). |
+| "This action is trying to share … Health items, which is not allowed." | Turn on **Allow Sharing Large Amounts of Data** (step 3). |
 | "No weight – …" | Add your weight in Apple Health or set `WEIGHT_KG` in the script. |
 | Intake or macros show 0 or "–" | Apple Health has no food data for the last 7 days. If you use a food app, check that it may write to Health. |
-| "Updated" time is orange | The data is older than 26 hours. Log a meal or run **Kcal Deficit**. |
+| "Updated" time is orange | The data is older than 26 hours. Log a meal or run **Plate Sync**. |
 | Today's values show 0 after midnight | Normal – they reset until the shortcut runs again on the new day. |
 | The widget does not refresh | iOS decides when widgets are redrawn. Tap the widget to load the latest data. |
 | Something else | [Open an issue](../../issues) and describe what you see (a screenshot helps). |

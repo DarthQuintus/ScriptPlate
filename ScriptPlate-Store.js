@@ -63,7 +63,12 @@ function timestamp(value, now) {
 // ---------- Values ----------
 // Shortcuts may pass numbers as text, with a decimal comma on German devices
 function rawNumber(value, label) {
-  const n = typeof value === "number" ? value : parseFloat(String(value).trim().replace(",", "."));
+  let text = String(value).trim();
+  if (text.includes(".") && text.includes(",")) {
+    // 1.980,5 or 1,980.5: the last one is the decimal separator
+    text = text.replace(text.lastIndexOf(",") > text.lastIndexOf(".") ? /\./g : /,/g, "");
+  }
+  const n = typeof value === "number" ? value : parseFloat(text.replace(",", "."));
   if (!Number.isFinite(n) || n < 0) throw new Error(`Invalid value for ${label}: ${value}`);
   return n;
 }
@@ -273,13 +278,13 @@ function createStore(options = {}) {
   }
   async function healthDays() {
     const health = await readJSON("health.json");
-    return { updated: health?.updated || null, days: health?.days || [] };
+    return { updated: health?.updated || null, weight: health?.weight ?? null, days: health?.days || [] };
   }
   // Averages of the last 7 completed days in health.json. Days without a value
   // are left out instead of counting as 0. If the sync has not run today, this
   // is the balance as of the last sync.
   async function week() {
-    const { updated, days } = await healthDays();
+    const { updated, weight, days } = await healthDays();
     if (!updated) return null;
     const end = updated.slice(0, 10) < today() ? updated.slice(0, 10) : today();
     const last = days.filter((d) => d.d >= shiftDay(end, -7) && d.d < end);
@@ -291,7 +296,7 @@ function createStore(options = {}) {
       expenditure, active, kcal,
       p: average(last, "p"), f: average(last, "f"), c: average(last, "c"),
       deficit: expenditure == null || kcal == null ? null : tenth(expenditure - kcal),
-      weight: weights.length ? weights[weights.length - 1].weight : null,
+      weight: weight ?? (weights.length ? weights[weights.length - 1].weight : null),
     };
   }
 
@@ -302,18 +307,45 @@ function createStore(options = {}) {
     const recent = await meals(shiftDay(today(), -HISTORY_DAYS), "9999-12-31");
     return recent.filter((m) => !m.health && !done.has(m.id));
   }
+  async function markSynced(id) {
+    if (!id) throw new Error("The id of the synced meal is missing");
+    const ids = new Set((await readJSON("sync.json"))?.ids || []);
+    ids.add(id);
+    writeJSON("sync.json", { ids: [...ids].slice(-1000) });
+  }
+  async function syncedToday() {
+    // A damaged file counts as "not synced", the next sync replaces it
+    const updated = await readJSON("health.json").then((h) => String(h?.updated), () => "");
+    return updated.slice(0, 10) === today();
+  }
   // true if the daily sync has not run today or meals are waiting for it.
   // The answer does not depend on the device; the shortcut checks for an iPhone.
   async function runSync() {
-    let synced = null;
-    if (list(root).includes("health.json")) {
-      // A damaged file counts as "not synced", the next sync replaces it
-      synced = await readJSON("health.json").then((h) => String(h.updated).slice(0, 10), () => null);
-    } else if (fm.fileExists(fm.joinPath(documents, "kcal.json"))) {
-      // Until the new sync shortcut writes health.json
-      synced = dayOf(fm.modificationDate(fm.joinPath(documents, "kcal.json")));
+    return !(await syncedToday()) || (await pending()).length > 0;
+  }
+  // Saves the daily values the sync has read from Health. Each input is a text
+  // with one day per line, "=", and one value per line in the same order:
+  // "2026-12-16\n2026-12-17=1980,5\n2001"
+  async function saveHealth(input) {
+    const days = new Map();
+    for (const field of ["rest", "active", "kcal", "p", "f", "c", "weight"]) {
+      const [dates = "", values = ""] = String(input[field] ?? "").split("=").map((x) => x.trim());
+      const dayList = dates ? dates.split("\n") : [], valueList = values ? values.split("\n") : [];
+      if (dayList.length !== valueList.length) throw new Error(`Health data for "${field}": ${dayList.length} days, ${valueList.length} values`);
+      dayList.forEach((line, i) => {
+        const day = line.trim();
+        if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error(`Health data for "${field}": unknown date "${day}"`);
+        if (day >= today()) return;  // only completed days
+        if (!days.has(day)) days.set(day, { d: day });
+        days.get(day)[field] = tenth(rawNumber(valueList[i], field));
+      });
     }
-    return synced !== today() || (await pending()).length > 0;
+    // Keep the old values if Health could not be read
+    if (![...days.values()].some((d) => d.rest || d.active)) throw new Error("Apple Health returned no energy data");
+    const weight = input.latestWeight == null || input.latestWeight === "" ? null : tenth(rawNumber(input.latestWeight, "weight"));
+    writeJSON("health.json", {
+      updated: isoLocal(clock()), weight, days: [...days.values()].sort((a, b) => (a.d < b.d ? -1 : 1)),
+    });
   }
 
   // ----- Settings and favorites -----
@@ -398,18 +430,18 @@ function createStore(options = {}) {
   }
 
   // ----- Old widget -----
-  // Until the widget reads the log, it gets today's totals from kcal.json. The
-  // sync reads them from Health; without a sync the new meal is added here.
-  async function addToOldWidget(meal) {
-    if (!meal.health || meal.t.slice(0, 10) !== today()) return;
-    const text = await read(documents, "kcal.json");
-    if (text == null) return;
-    const data = JSON.parse(text);
-    const keys = { kcal: ["TodayIntake", "HeuteAufnahme"], p: ["TodayProtein", "HeuteProtein"], f: ["TodayFat", "HeuteFett"], c: ["TodayCarbs", "HeuteKohlenhydrate"] };
-    for (const [field, names] of Object.entries(keys)) {
-      const name = names.find((x) => x in data);
-      if (name) data[name] = tenth((parseFloat(String(data[name]).replace(",", ".")) || 0) + meal[field]);
-    }
+  // Until the widget reads the log, it gets its numbers from kcal.json: the
+  // averages from the last sync and today's totals from the log. Before the
+  // first sync of the day nothing is written, so the file keeps its old date.
+  async function writeOldWidget() {
+    if (!(await syncedToday())) return;
+    const w = await week(), t = await totals();
+    const data = {
+      Expenditure: w.expenditure, Active: w.active, Intake: w.kcal, Protein: w.p, Fat: w.f, Carbs: w.c,
+      TodayIntake: t.kcal, TodayProtein: t.p, TodayFat: t.f, TodayCarbs: t.c,
+    };
+    for (const key of Object.keys(data)) data[key] = data[key] == null ? undefined : Math.round(data[key]);
+    if (w.weight != null) data.Weight = w.weight;
     fm.writeString(fm.joinPath(documents, "kcal.json"), JSON.stringify(data));
   }
 
@@ -473,7 +505,13 @@ function createStore(options = {}) {
         case "delete": reply.meal = await remove(r.id); break;
         case "day": reply.meals = await meals(r.day || today()); reply.totals = sum(reply.meals); break;
         case "week": reply.week = await week(); break;
-        case "pending": reply.meals = await pending(); break;
+        case "pending":
+          // "local" lets the shortcut check that it understood the time correctly
+          reply.meals = (await pending()).map((m) => ({ ...m, local: isoLocal(new Date(m.t)).slice(0, 16).replace("T", " ") }));
+          reply.count = reply.meals.length;
+          break;
+        case "synced": await markSynced(r.id); break;
+        case "health": await saveHealth(r); break;
         case "favorites": reply.favorites = await favorites(); break;
         case "csv": reply.csv = await exportCSV(r); break;
         case "status": break;
@@ -483,8 +521,8 @@ function createStore(options = {}) {
       // (the meal would be logged twice on the next try)
       try {
         if (r.op === "add" && isTrue(r.favorite)) await saveFavorite(reply.meal);
+        if (["add", "update", "delete", "health"].includes(r.op)) await writeOldWidget();
         reply.runSync = await runSync();
-        if (r.op === "add" && !reply.runSync) await addToOldWidget(reply.meal);
       } catch (e) {
         reply.runSync = reply.runSync || false;
         reply.warning = e.message;
@@ -497,7 +535,7 @@ function createStore(options = {}) {
   }
 
   return {
-    device, root, setup, add, update, remove, meals, totals, week, healthDays, pending, runSync,
+    device, root, setup, add, update, remove, meals, totals, week, healthDays, pending, markSynced, saveHealth, runSync,
     settings, saveSettings, favorites, saveFavorite, removeFavorite, choices, product, exportCSV, handle,
   };
 }

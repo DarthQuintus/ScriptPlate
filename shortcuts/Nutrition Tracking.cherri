@@ -6,10 +6,15 @@ calories and macros), by barcode (Open Food Facts), or from your favorites and
 recent meals. You confirm, the values go to Apple Health and one line goes to
 the ScriptPlate meal log.
 
-The "Kcal Deficit" shortcut with its slow Health queries only runs if the
-script ScriptPlate-Store asks for it: at the first meal of the day.
+The "Plate Sync" shortcut with its slow Health queries only runs if the script
+ScriptPlate-Store asks for it: at the first meal of the day, or if meals from
+the Mac are waiting.
 
-Needs ScriptPlate-Store.js in iCloud Drive/Scriptable.
+On a Mac there is no Apple Health. The meal only goes to the log, and Plate
+Sync copies it to Health on the iPhone later.
+
+Needs ScriptPlate-Store.js in iCloud Drive/Scriptable, and on a Mac the app
+ScriptX instead of Scriptable.
 
 Build with build.py in this folder (runs Cherri, see docs/TECHNICAL.md):
     python3 build.py "Nutrition Tracking.cherri"
@@ -24,6 +29,7 @@ refer to the named variables Calories, Fat, Carbs and Protein.
 #include 'actions/media'
 #include 'actions/shortcuts'
 #include 'actions/device'
+#include 'actions/documents'
 #include 'actions/text'
 
 #define name Nutrition Tracking
@@ -77,17 +83,41 @@ action 'dk.simonbs.Scriptable.ParameterizedRunScriptIntent' askStore(variable re
     "ShowWhenRun": false
 }
 
-/* ---------- Run Shortcut "Kcal Deficit" without showing it ---------- */
+/* ---------- ScriptX on a Mac: the same script, request and reply as text ---------- */
 
-action 'runworkflow' runKcalDeficit() {
-    "WFWorkflowName": "Kcal Deficit",
-    "WFWorkflow": {"workflowName": "Kcal Deficit", "isSelf": false},
+action 'local.scriptx.mac.RunScriptIntent' askScriptX(text request: 'input') {
+    "script": "ScriptPlate-Store",
+    "inApp": false,
+    "AppIntentDescriptor": {
+        "TeamIdentifier": "QP8MFKN22G",
+        "BundleIdentifier": "local.scriptx.mac",
+        "Name": "ScriptX",
+        "AppIntentIdentifier": "RunScriptIntent"
+    }
+}
+
+/* ---------- Run Shortcut "Plate Sync" without showing it ---------- */
+
+action 'runworkflow' runPlateSync() {
+    "WFWorkflowName": "Plate Sync",
+    "WFWorkflow": {"workflowName": "Plate Sync", "isSelf": false},
     "WFShowWorkflow": false
 }
 
 /* ======================================================================= */
 
 // Conditions need text, so replies are put into a text first ("{Reply}").
+
+// iPhone and iPad use Scriptable and Apple Health, everything else is a Mac.
+const Model = getDeviceDetail("Device Model")
+const ModelName = "{Model}"
+@Mac = "yes"
+if ModelName == "iPhone" {
+    @Mac = "no"
+}
+if ModelName == "iPad" {
+    @Mac = "no"
+}
 
 // 1. What did you eat?
 @Description = ""
@@ -100,14 +130,34 @@ menu "What did you eat?" {
     item "Text":
         @Description = prompt("Describe your meal")
     item "Photo":
-        @Photo = takePhoto()
+        if @Mac == "yes" {
+            @Photo = selectFile()
+        } else {
+            @Photo = takePhoto()
+        }
     item "Text + Photo":
-        @Photo = takePhoto()
+        if @Mac == "yes" {
+            @Photo = selectFile()
+        } else {
+            @Photo = takePhoto()
+        }
         @Description = prompt("Describe your meal")
     item "Barcode":
-        const Code = scanCode()
-        const ProductRequest = {"op": "barcode", "code": "{Code}"}
-        const ProductReply = askStore(ProductRequest)
+        @Code = ""
+        if @Mac == "yes" {
+            @Code = prompt("Barcode number")
+        } else {
+            @Code = scanCode()
+        }
+        const ProductRequest = {"op": "barcode", "code": "{@Code}"}
+        @Reply = ""
+        if @Mac == "yes" {
+            const ProductReplyText = askScriptX("{ProductRequest}")
+            @Reply = getDictionary(ProductReplyText)
+        } else {
+            @Reply = askStore(ProductRequest)
+        }
+        const ProductReply = getDictionary(@Reply)
         const ProductFound = getValue(ProductReply, "found")
         const ProductState = "{ProductFound}"
         if ProductState == "yes" {
@@ -126,7 +176,14 @@ menu "What did you eat?" {
         }
     item "Favorite or recent":
         const ChoicesRequest = {"op": "choices"}
-        const ChoicesReply = askStore(ChoicesRequest)
+        @Reply = ""
+        if @Mac == "yes" {
+            const ChoicesReplyText = askScriptX("{ChoicesRequest}")
+            @Reply = getDictionary(ChoicesReplyText)
+        } else {
+            @Reply = askStore(ChoicesRequest)
+        }
+        const ChoicesReply = getDictionary(@Reply)
         const ChoicesFound = getValue(ChoicesReply, "found")
         const ChoicesState = "{ChoicesFound}"
         if ChoicesState == "yes" {
@@ -202,35 +259,44 @@ menu "{@Name}\n{ShownCalories} kcal{@Range}\n{ShownProtein} g protein\n{ShownFat
         stop()
 }
 
-// 4. Log to Apple Health.
+// 4. Log to Apple Health (not on a Mac).
 @Total = @Factor * @Portion
 @Calories = @BaseCalories * @Total
 @Fat = @BaseFat * @Total
 @Carbs = @BaseCarbs * @Total
 @Protein = @BaseProtein * @Total
-logDietaryEnergy()
-logFat()
-logCarbs()
-logProtein()
+@Health = "no"
+if @Mac == "no" {
+    logDietaryEnergy()
+    logFat()
+    logCarbs()
+    logProtein()
+    @Health = "yes"
+}
 
 // 5. Add the meal to the log. The store multiplies the values by "factor".
-const LogRequest = {"op": "add", "health": "yes", "favorite": "{@Favorite}", "meal": {"name": "{@Name}", "kcal": "{@BaseCalories}", "p": "{@BaseProtein}", "f": "{@BaseFat}", "c": "{@BaseCarbs}", "calories_min": "{@Min}", "calories_max": "{@Max}", "parts": "{@Parts}", "factor": "{@Total}", "portion": "{@Portion}", "src": "{@Source}"}}
-const LogReply = askStore(LogRequest)
+const LogRequest = {"op": "add", "health": "{@Health}", "favorite": "{@Favorite}", "meal": {"name": "{@Name}", "kcal": "{@BaseCalories}", "p": "{@BaseProtein}", "f": "{@BaseFat}", "c": "{@BaseCarbs}", "calories_min": "{@Min}", "calories_max": "{@Max}", "parts": "{@Parts}", "factor": "{@Total}", "portion": "{@Portion}", "src": "{@Source}"}}
+@Reply = ""
+if @Mac == "yes" {
+    const LogReplyText = askScriptX("{LogRequest}")
+    @Reply = getDictionary(LogReplyText)
+} else {
+    @Reply = askStore(LogRequest)
+}
+const LogReply = getDictionary(@Reply)
 const Next = getValue(LogReply, "next")
 const NextStep = "{Next}"
 
 // 6. First meal of the day: update the 7-day balance. Only the iPhone has all Health data.
 if NextStep == "sync" {
-    const Model = getDeviceDetail("Device Model")
-    const ModelName = "{Model}"
     if ModelName == "iPhone" {
-        runKcalDeficit()
+        runPlateSync()
     }
 }
 if !NextStep {
-    show("The meal is in Apple Health, but ScriptPlate-Store did not answer. It may be missing in the ScriptPlate log.")
+    show("ScriptPlate-Store did not answer. The meal may be missing in the ScriptPlate log (in Apple Health: {@Health}).")
 }
 if NextStep == "error" {
     const LogError = getValue(LogReply, "error")
-    show("The meal is in Apple Health, but not in the ScriptPlate log: {LogError}")
+    show("The meal is not in the ScriptPlate log (in Apple Health: {@Health}): {LogError}")
 }

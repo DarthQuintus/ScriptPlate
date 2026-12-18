@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and sign a shortcut from its Cherri source.
 
-    python3 build.py "Kcal Deficit.cherri"
+    python3 build.py "Plate Sync.cherri"
 
 Steps:
 1. Compile with Cherri (unsigned).
@@ -29,13 +29,24 @@ HUBSIGN_URL = "https://hubsign.routinehub.services/sign"
 
 
 # Parameters that Shortcuts expects as plain dictionaries
-RAW_PARAMETERS = ("WFQuantitySampleQuantity", "WFContentItemFilter", "WFWorkflow", "WFFolder", "WFFile")
+RAW_PARAMETERS = ("WFQuantitySampleQuantity", "WFContentItemFilter", "WFWorkflow", "WFFolder", "WFFile",
+                  "WFTextActionText", "AppIntentDescriptor")
+
+
+def unpack_item(item):
+    """Unpack one entry of a dictionary or list. Numbers are stored as text with item type 3."""
+    if not isinstance(item, dict) or "WFValue" not in item:
+        return unpack(item)
+    value = unpack(item["WFValue"])
+    if item.get("WFItemType") == 3 and isinstance(value, str):
+        return to_int(float(value))
+    return value
 
 
 def unpack(value):
     """Turn the format of the "Dictionary" action back into plain values, recursively."""
     if isinstance(value, list):
-        return [unpack(v) for v in value]
+        return [unpack_item(v) for v in value]
     if not isinstance(value, dict):
         return value
     kind = value.get("WFSerializationType")
@@ -44,7 +55,12 @@ def unpack(value):
     if kind == "WFTextTokenString" and not value["Value"].get("attachmentsByRange"):
         return value["Value"]["string"]
     if "WFDictionaryFieldValueItems" in value:
-        return {unpack(i["WFKey"]): unpack(i["WFValue"]) for i in value["WFDictionaryFieldValueItems"]}
+        result = {unpack(i["WFKey"]): unpack_item(i) for i in value["WFDictionaryFieldValueItems"]}
+        # Cherri would read "{0, 1}" as a variable, so the sources write "0, 1"
+        if "attachmentsByRange" in result:
+            ranges = result["attachmentsByRange"]
+            result["attachmentsByRange"] = {k if k.startswith("{") else "{" + k + "}": v for k, v in ranges.items()}
+        return result
     return {k: unpack(v) for k, v in value.items()}
 
 
@@ -52,8 +68,9 @@ def unpack_raw_parameters(shortcut):
     for action in shortcut["WFWorkflowActions"]:
         params = action.get("WFWorkflowActionParameters", {})
         for key in RAW_PARAMETERS:
-            if key in params:
-                params[key] = unpack(params[key])
+            value = params.get(key)
+            if isinstance(value, dict) and value.get("WFSerializationType") == "WFDictionaryFieldValue":
+                params[key] = unpack(value)
 
 
 def to_int(value):

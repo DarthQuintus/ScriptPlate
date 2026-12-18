@@ -145,13 +145,30 @@ await test("reports runSync", async () => {
   equal(await phone.runSync(), true, "damaged file");
 });
 
-await test("uses the date of kcal.json until health.json exists", async () => {
-  time = Date.now();
-  const phone = storeOn("iPhone");
-  fm.writeString(fm.joinPath(folder, "kcal.json"), "{}");
-  equal(await phone.runSync(), false, "written today");
-  time = Date.now() + 864e5;
-  equal(await phone.runSync(), true, "written yesterday");
+await test("saves Health data and writes nothing twice", async () => {
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
+  const meal = await mac.add({ ...bar, t: "2026-12-17T16:10:00" });
+  await mac.add({ ...curry, t: "2026-12-18T08:00:00" });
+  // First sync
+  let reply = await phone.handle({ op: "pending" });
+  equal([reply.count, reply.meals[0].id, reply.meals[0].local], [2, meal.id, "2026-12-17 16:10"], "pending");
+  for (const m of reply.meals) equal((await phone.handle({ op: "synced", id: m.id })).ok, true, "synced");
+  const data = { op: "health", rest: "2026-12-16\n2026-12-17\n2026-12-18=1.980,5\n2000\n400", active: "2026-12-17=410", kcal: "2026-12-17=2050",
+    p: "=", f: "", weight: "2026-12-10=82,4", latestWeight: "82,1" };
+  reply = await phone.handle(data);
+  equal([reply.ok, reply.next], [true, "done"], "health saved");
+  equal((await phone.healthDays()).days, [{ d: "2026-12-10", weight: 82.4 }, { d: "2026-12-16", rest: 1980.5 },
+    { d: "2026-12-17", rest: 2000, active: 410, kcal: 2050 }], "only completed days");
+  equal((await phone.week()).weight, 82.1, "latest weight");
+  equal(JSON.parse(fm.readString(fm.joinPath(folder, "kcal.json"))),
+    { Expenditure: 2400, Active: 410, Intake: 2050, TodayIntake: 640, TodayProtein: 28, TodayFat: 18, TodayCarbs: 86, Weight: 82.1 }, "old widget");
+  // Second sync
+  equal((await phone.handle({ op: "pending" })).count, 0, "nothing left");
+  // Useless answers keep the old file
+  for (const bad of [{ rest: "", active: "" }, { rest: "17. Dez. 2026=2000" }, { rest: "2026-12-16\n2026-12-17=2000" }]) {
+    equal((await phone.handle({ op: "health", ...bad })).next, "error", "bad data");
+  }
+  equal((await phone.healthDays()).days.length, 3, "old data kept");
 });
 
 await test("calculates the 7-day balance", async () => {
@@ -260,16 +277,18 @@ await test("offers favorites and recent meals", async () => {
 });
 
 await test("keeps the old widget up to date without a sync", async () => {
-  time = Date.now();
-  const phone = storeOn("iPhone");
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
   const path = fm.joinPath(folder, "kcal.json");
-  fm.writeString(path, '{"Intake":"1688","TodayIntake":"645,5","TodayProtein":"20"}');
-  const reply = await phone.handle({ op: "add", meal: curry, health: true });
-  equal(reply.next, "done", "second meal of the day");
-  equal(JSON.parse(fm.readString(path)), { Intake: "1688", TodayIntake: 1285.5, TodayProtein: 48 }, "added");
-  time = Date.now() + 864e5;
+  fm.writeString(path, "{}");
   equal((await phone.handle({ op: "add", meal: curry, health: true })).next, "sync", "first meal of the day");
-  equal(JSON.parse(fm.readString(path)).TodayIntake, 1285.5, "left to the sync");
+  equal(fm.readString(path), "{}", "left to the sync");
+  writeHealth("2026-12-18T07:45:00+01:00", [{ d: "2026-12-17", rest: 2000, active: 400, kcal: 2100 }]);
+  equal((await phone.handle({ op: "add", meal: bar, health: true })).next, "done", "second meal");
+  equal(JSON.parse(fm.readString(path)).TodayIntake, 820, "added");
+  const last = await mac.handle({ op: "add", meal: bar });
+  equal([last.next, JSON.parse(fm.readString(path)).TodayIntake], ["sync", 1000], "meal from the Mac");
+  await mac.handle({ op: "delete", id: last.meal.id });
+  equal(JSON.parse(fm.readString(path)).TodayIntake, 820, "deleted");
 });
 
 fm.remove(base);
