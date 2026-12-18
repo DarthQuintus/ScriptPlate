@@ -7,6 +7,7 @@
 //   in Scriptable        the app: balance, meals, history, favorites
 //   as a widget          7-day balance and what is left for today
 //   from a shortcut      reads and writes the data
+//   on a Mac (ScriptX)   also in the menu bar and, on a schedule, the weekly review
 //
 // The data is in the folder iCloud Drive/Scriptable/ScriptPlate. The script must
 // be named "ScriptPlate", and so must the shortcut.
@@ -48,11 +49,19 @@ const SCALE_COLORS = {
 };
 
 const language = LANGUAGE === "de" || (!LANGUAGE && String(Device.language()).startsWith("de")) ? "de" : "en";
+const ON_MAC = typeof ScriptX !== "undefined";  // the app ScriptX runs Scriptable scripts on a Mac
 
 // ---------- Store ----------
 const { createStore } = (() => {
   const module = {};
 /* src/store.js */
+  return module.exports;
+})();
+
+// ---------- Mac ----------
+const { createMac } = (() => {
+  const module = {};
+/* src/mac.js */
   return module.exports;
 })();
 
@@ -82,6 +91,8 @@ function findRequest() {
 }
 const request = findRequest();
 if (config.runsInWidget) await showWidget();
+else if (ON_MAC && config.runsInMenuBar) ScriptX.setMenuBar(await createMac({ store: createStore(), language }).menuBar(args.menuBarAction));
+else if (ON_MAC && config.runsOnSchedule) await createMac({ store: createStore(), language }).notifyReview();
 else if (request || !config.runsInApp) Script.setShortcutOutput(await createStore().handle(request));
 else await showApp();
 Script.complete();

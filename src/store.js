@@ -25,6 +25,8 @@ const FOLDER = "ScriptPlate";
 const HISTORY_DAYS = 35;          // how far back edits and unsynced meals are searched
 const RECENT_DAYS = 7;            // meals offered again next to the favorites
 const APP_DAYS = 30;              // days shown in the app
+const REPEAT_SEC = 10;            // the same favorite from the widget or menu bar counts only once within this time
+const OUTLIER_KCAL = 500;         // a day this far from the average is mentioned in the weekly review
 const TAKEOVER_MIN = 10;          // minutes until one device copies what the other one has logged
 const KCAL_PER_KG = 7700;         // energy of 1 kg of body fat
 const FOOD_URL = "https://world.openfoodfacts.org/api/v2/product/";
@@ -264,6 +266,17 @@ function createStore(options = {}) {
     await append(meal.t.slice(0, 10), meal);
     return meal;
   }
+  // For the buttons in the widget and the menu bar of a Mac, which show the
+  // result only after a moment. Returns null for a double click.
+  async function logFavorite(id) {
+    const favorite = (await favorites()).find((x) => x.id === id);
+    if (!favorite) throw new Error(`Favorite not found: ${id}`);
+    const src = "favorite:" + id;
+    const again = (await meals()).some((m) => m.src === src && m.dev === device && Math.abs(clock() - Date.parse(m.t)) < REPEAT_SEC * 1000);
+    if (again) return null;
+    const { name, kcal, p, f, c, parts } = favorite;
+    return add({ name, kcal, p, f, c, parts, src });
+  }
   // Values that are already in Apple Health stay unchanged there
   async function update(id, changes) {
     const old = await find(id);
@@ -363,6 +376,25 @@ function createStore(options = {}) {
     return {
       goal, left: goal != null && known(kcal) ? Math.round(goal - kcal) : null,
       proteinGoal, proteinLeft: proteinGoal != null && known(p) ? Math.round(proteinGoal - p) : null,
+    };
+  }
+
+  // Numbers for the weekly review: the 7 days of week()
+  async function review() {
+    const w = await week();
+    if (!w) return null;
+    const { targetDeficit, targetWeight } = await settings();
+    const { days, weight } = await healthDays();
+    const all = days.filter((d) => d.d >= w.from && d.d <= w.to && typeof d.kcal === "number");
+    const { proteinGoal } = await budget({ weight: targetWeight ?? weight ?? w.weight });
+    const balances = all.filter((d) => typeof d.rest === "number")
+      .map((d) => ({ d: d.d, balance: Math.round(d.rest + (d.active || 0) - d.kcal) }));
+    const middle = average(balances, "balance");
+    const distance = (x) => Math.abs(x.balance - middle);
+    return {
+      from: w.from, to: w.to, deficit: w.deficit, targetDeficit, proteinGoal, logged: all.length,
+      proteinDays: proteinGoal == null ? 0 : all.filter((d) => d.p >= proteinGoal).length,
+      outliers: balances.filter((x) => distance(x) >= OUTLIER_KCAL).sort((a, b) => distance(b) - distance(a)).slice(0, 2),
     };
   }
 
@@ -670,8 +702,8 @@ function createStore(options = {}) {
   }
 
   return {
-    device, root, setup, add, update, remove, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
-    ownExpenditure, overview, settings, saveSettings, favorites, saveFavorite, removeFavorite, repeatable, suggest, choices, product, exportCSV, handle,
+    device, root, today, clean: cleanFields, setup, add, logFavorite, update, remove, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
+    review, ownExpenditure, overview, settings, saveSettings, favorites, saveFavorite, removeFavorite, repeatable, suggest, choices, product, exportCSV, handle,
   };
 }
 // Shortcuts passes booleans as true, 1 or text, depending on how they were set

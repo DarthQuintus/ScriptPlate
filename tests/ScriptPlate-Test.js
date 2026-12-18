@@ -1,10 +1,11 @@
-// ScriptPlate – tests for src/store.js
+// ScriptPlate – tests for src/store.js and src/mac.js
 //
 // Works in a temporary folder, your real data is not touched.
 // Runs on a Mac with the ScriptX command line, from the repository folder:
 //   scriptx run tests/ScriptPlate-Test --root . --no-ui
 
 const { createStore, shiftDay } = importModule("src/store");
+const { createMac } = importModule("src/mac");
 
 const fm = FileManager.local();
 const base = fm.joinPath(fm.temporaryDirectory(), "ScriptPlate-Test");
@@ -379,6 +380,108 @@ await test("the iPhone has the last word on daily values", async () => {
   equal([await pad.runSync(), await phone.runSync()], [false, true], "the iPhone reads them again");
   await phone.handle({ op: "health", rest: "2026-12-17=1950" });
   equal([await pad.runSync(), await phone.runSync(), (await pad.healthDays()).days.length], [false, false, 1], "done");
+});
+
+await test("a favorite button counts a double click only once", async () => {
+  const mac = storeOn("Mac");
+  const { id } = await mac.saveFavorite(bar);
+  equal((await mac.logFavorite(id)).src, `favorite:${id}`, "logged");
+  time = "2026-12-18T12:30:04";
+  equal(await mac.logFavorite(id), null, "double click");
+  time = "2026-12-18T12:30:30";
+  equal((await mac.logFavorite(id)).kcal, 180, "again later");
+  equal((await mac.meals()).length, 2, "two meals");
+  await fails(mac.logFavorite("f_gone"), "unknown favorite");
+});
+
+// Answers one request after the other and remembers what it was asked
+function fakeAI(...answers) {
+  const asked = [];
+  return { asked, create: () => ({ isBusy: false, async ask(prompt) {
+    asked.push(prompt);
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  } }) };
+}
+const macWith = (store, ai) => createMac({ store, language: "de", createAI: ai.create });
+
+await test("reads the estimate of the AI", async () => {
+  const ai = fakeAI('Gern!\n```json\n{"name":"Hummus","calories":420,"calories_min":500,"calories_max":350,"protein":"12,5","fat":30,"carbs":20,"parts":["Hummus 150 g"],"src":"x","factor":9}\n```',
+    '{"name":"Hummus","calories":300,"protein":null}', "Das weiß ich nicht.", '{"error":"Kein Essen zu sehen."}', Object.assign(new Error("x"), { code: "limit_reached" }));
+  const mac = macWith(storeOn("Mac"), ai);
+  equal(await mac.estimate({ text: "Hummus" }), { name: "Hummus", kcal: 420, p: 12.5, f: 30, c: 20, parts: ["Hummus 150 g"], range: [350, 500], src: "ai:claude" }, "code block");
+  equal((await mac.correct({ text: "eher 100 g", values: { kcal: 420 } })).kcal, 300, "correction");
+  equal(ai.asked[1].includes("eher 100 g") && ai.asked[1].includes("420"), true, "correction and values are sent");
+  const texts = [];
+  for (let i = 0; i < 3; i++) try { await mac.estimate({ text: "?" }); } catch (e) { texts.push(mac.errorText(e).slice(0, 20)); }
+  equal(texts, ["Claude hat keine bra", "Kein Essen zu sehen.", "Dein Claude-Kontinge"], "errors");
+});
+
+await test("a number is looked up as a barcode, without AI", async () => {
+  const ai = fakeAI(), mac = macWith(storeOn("Mac"), ai);
+  web = { product: { product_name: "Skyr", nutriments: { "energy-kcal_100g": 62, proteins_100g: 11 }, serving_quantity: 150 } };
+  const found = await mac.estimate({ text: " 4001234567890 " });
+  equal([found.name, found.kcal, found.grams, found.src], ["Skyr", 62, 150, "barcode:4001234567890"], "product");
+  web = {};
+  await fails(mac.estimate({ text: "4001234567890" }), "unknown product");
+  equal(ai.asked.length, 0, "AI not used");
+});
+
+const reviewDays = Array.from({ length: 7 }, (_, i) => ({ d: `2026-12-${11 + i}`, rest: 1800, active: 500, kcal: i === 4 ? 3300 : 1700, p: i < 5 ? 170 : 90, weight: 80 }));
+await test("weekly review with and without AI", async () => {
+  writeHealth("2026-12-18T07:00:00+01:00", reviewDays);
+  const store = storeOn("Mac");
+  const r = await store.review();
+  equal([r.deficit, r.proteinGoal, r.proteinDays, r.logged, r.outliers], [371.4, 160, 5, 7, [{ d: "2026-12-15", balance: -1000 }]], "numbers");
+  const ai = fakeAI("Drei Sätze.", new Error("offline"));
+  const mac = macWith(store, ai);
+  equal((await mac.review()).body, "Drei Sätze.", "AI text");
+  equal((await mac.review()).body, "Im Schnitt 371 kcal Defizit pro Tag. Proteinziel (160 g) an 5 von 7 Tagen erreicht. Dienstag: 1.000 kcal Überschuss.", "numbers as text");
+});
+await test("no review without Health data", async () => {
+  equal(await macWith(storeOn("Mac"), fakeAI()).review(), null, "nothing");
+});
+
+await test("menu bar shows what is left and logs favorites", async () => {
+  writeHealth("2026-12-18T07:00:00+01:00", reviewDays);
+  const store = storeOn("Mac"), mac = macWith(store, fakeAI());
+  const { id } = await store.saveFavorite(bar);
+  const menu = await mac.menuBar(`log:${id}`);
+  equal(menu.title, "−371 · noch 1.620", "title");
+  equal(menu.items[0], "Heute: 180 von 1.800 kcal", "today");
+  equal(menu.items.some((x) => x.items?.[0].action === `log:${id}`), true, "favorites");
+  equal(String((await mac.menuBar("log:f_gone")).items[0]).startsWith("⚠️"), true, "problem");
+});
+
+await test("tools for AI apps", async () => {
+  const store = storeOn("Mac");
+  await store.add(curry);
+  const list = Object.fromEntries(macWith(store, fakeAI()).tools({ inQueue: (job) => job(), changed: async () => {} }).map((x) => [x.name, x.run]));
+  const day = await list.list_meals({});
+  equal([day.from, day.meals[0].name, day.totals.kcal], ["2026-12-18", "Linsencurry mit Reis", 640], "today");
+  await fails(list.list_meals({ from: "gestern" }), "date");
+  await fails(list.list_meals({ from: "2026-01-01", to: "2026-12-01" }), "too long");
+  await fails(list.add_meal({ name: "x" }), "no calories");
+  equal((await list.stats()).today, "2026-12-18", "stats");
+  const RealAlert = Alert;
+  let answer = -1, shown = "";
+  globalThis.Alert = class {
+    addAction() {}
+    addCancelAction() {}
+    async present() { shown = this.message; return answer; }
+  };
+  try {
+    const meal = { name: "Skyr", kcal: 160, protein: 28, time: "2026-12-18T08:00" };
+    await list.add_meal(meal);
+    equal([shown.includes("160 kcal"), (await store.meals()).length], [true, 1], "declined");
+    answer = 0;
+    await list.add_meal(meal);
+    const saved = (await store.meals()).find((m) => m.name === "Skyr");
+    equal([saved.p, saved.c, saved.src, saved.t.slice(0, 16)], [28, 0, "ai:app", "2026-12-18T08:00"], "confirmed");
+  } finally {
+    globalThis.Alert = RealAlert;
+  }
 });
 
 fm.remove(base);
