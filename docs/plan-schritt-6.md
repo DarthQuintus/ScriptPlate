@@ -1,6 +1,6 @@
 # Plan für Schritt 6: Mac mit ScriptX
 
-**Umgesetzt am 18.12.2026.** Offen ist nur noch der Abschnitt „Danach“.
+**Umgesetzt am 18.12.2026.** Offen ist nur noch die Veröffentlichung, siehe „Danach“.
 
 Stand 18.12.2026. Grundlage: [Konzept](konzept-v2.html) und die ScriptX-Anleitung `docs/scripting.md`, Version 0.8.2.
 
@@ -66,4 +66,5 @@ Heute gilt jeder Start außerhalb der App, der kein Widget ist, als Aufruf aus e
 
 ## Danach
 
-README ergänzen (Mac), Bildschirmfotos der App, dann erst alles auf GitHub veröffentlichen.
+- Erledigt: README um den Mac ergänzt, Bildschirmfotos der App (`docs/app-*.png`, mit Beispieldaten), Ziele in der App einstellbar, eigenes Icon „Brennende Klammern“ (`docs/icon.png`, gezeichnet von `docs/icon.js`).
+- Offen: alles auf GitHub veröffentlichen.

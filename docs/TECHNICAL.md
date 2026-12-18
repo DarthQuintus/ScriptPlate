@@ -176,6 +176,7 @@ It has two parts. `ui()` is the page and runs inside a `WebView`. The rest runs 
 - **Changes** only affect the log. If the meal is in Apple Health already, the app explains that and opens the Health app. Typing in other calories removes the estimated range, a portion factor scales it.
 - **What should I eat?** lists up to three favorites or meals of the last 7 days that fit into the remaining calories, whole or as a half portion, sorted by how much of the missing protein they cover (`suggest` in the store). *Ask Apple Intelligence* sends what is left and up to 15 known meals to the shortcut, which returns the answer as text. On a Mac, the button asks Claude.
 - **Your expenditure** (`ownExpenditure`): average intake − weight change per day × 7,700 kcal. The weight change is the slope of a line through all weights of the last 35 days; the ± value is twice its standard error. It is only shown with at least 8 weights over at least 21 days and meals on at least 80 % of these days. Days that were logged only partly make the result too low.
+- **Goals** (sliders button): deficit or surplus (0–2,000 kcal), protein per kg (0.5–4 g) and an optional target weight. The page checks the values, `saveSettings` writes them to `settings.json` and keeps all other keys. App, widget and menu bar read them the next time they load.
 - **CSV**: comma-separated, or with semicolons and decimal commas if the app runs in German.
 
 ## On a Mac (`src/mac.js`)
@@ -231,7 +232,7 @@ At the top of `ScriptPlate.js`:
 
 In the widget part (`src/widget.js`): `STALE_HOURS` (26, data older than this is marked orange) and `REFRESH_MIN` (15, requested update interval in minutes).
 
-An update replaces the script, so note your changes first. Your goals are in `settings.json` and stay.
+An update replaces the script, so note your changes first. Your goals are set in the app, stored in `settings.json`, and stay.
 
 ## Notes and limitations
 
