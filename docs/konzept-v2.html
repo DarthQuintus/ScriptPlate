@@ -157,7 +157,7 @@ footer{color:var(--sub);font-size:13px}
       <p class="sub">Danach braucht ein Eintrag nur noch: schätzen, bestätigen, 4 Werte nach Health, eine Zeile mit Namen ins iCloud-Log. Widget und App rechnen „heute“ aus diesem Log, die Vortage kommen aus Health.</p>
       <ul class="todo">
         <li><b>Ab dem zweiten Eintrag schnell</b>Keine Health-Abfragen, kein zweiter Kurzbefehl.</li>
-        <li><b>Health bleibt immer aktuell</b>iPhone und iPad schreiben direkt. Nur Einträge vom Mac warten, bis das iPhone sie überträgt.</li>
+        <li><b>Health bleibt immer aktuell</b>iPhone und iPad schreiben direkt. Nur Einträge vom Mac warten, bis iPhone oder iPad sie übertragen.</li>
         <li><b>Neu dazu: Namen, Liste, Barcode, Mac</b>Die App zeigt einzelne Mahlzeiten, der Mac trägt mit Claude ein.</li>
       </ul>
     </div>
@@ -208,7 +208,7 @@ footer{color:var(--sub);font-size:13px}
       <table>
         <thead><tr><th>Fall</th><th>Was passiert</th></tr></thead>
         <tbody>
-          <tr><td>Erster Eintrag auf dem iPad</td><td>Health-Werte ja, Sync nein (wie bisher nur iPhone). Der erste iPhone-Eintrag holt ihn nach.</td></tr>
+          <tr><td>Erster Eintrag auf dem iPad</td><td>Der Abgleich läuft auch dort. Weil Health auf dem iPad hinterherhinken kann, liest das iPhone die Tageswerte bei seinem nächsten Eintrag noch einmal.</td></tr>
           <tr><td>Den ganzen Tag kein Eintrag am iPhone</td><td>Widget zeigt die Bilanz von gestern, wie heute schon orange markiert. Eine Automation hilft hier nicht: Morgens nach dem Wecker ist das iPhone noch gesperrt und Health nicht lesbar. Der erste Eintrag holt den Abgleich nach.</td></tr>
           <tr><td>Snack um 23:50, Frühstück 07:00</td><td>Der Snack zählt zu gestern (Originalzeit in Health), der Sync um 07:00 rechnet ihn mit ein.</td></tr>
           <tr><td>Eintrag vom Mac</td><td>Steht sofort im Log und im Widget, in Health erst nach dem nächsten Sync am iPhone, mit Originalzeit.</td></tr>
@@ -248,24 +248,25 @@ if Device == "iPhone" {
       <h2>Ein Log in Zeilen, Tageswerte statt Mittelwerte</h2>
       <p>Das Log ist JSON Lines: eine Mahlzeit pro Zeile, nur anhängen. Eine Änderung ist eine neue Zeile mit derselben ID und höherer Version, Löschen eine Zeile mit <code>"deleted": true</code>. Wer liest, nimmt pro ID die höchste Version.</p>
       <p><b>health.json</b> enthält 35 Tage einzeln. Daraus rechnen Widget und App den 7-Tage-Schnitt, die Verlaufsbalken und den eigenen Verbrauch (siehe Funktionen).</p>
-      <p>Die Logik steckt in <b>ScriptPlate-Store.js</b>, das App, Widget und Kurzbefehle gemeinsam nutzen (<code>importModule</code> bzw. „Script ausführen“). Die Kurzbefehle machen nur noch Health-Ein- und -Ausgabe.</p>
+      <p>App, Widget und Datenlogik stecken in <b>einer</b> Datei, <b>ScriptPlate.js</b>. Sie erkennt, ob sie als App, als Widget oder aus dem Kurzbefehl startet. Der Kurzbefehl macht nur die Eingabe, die KI-Schätzung und die Übertragung nach Health.</p>
       <table>
         <thead><tr><th>Teil</th><th>Name</th></tr></thead>
         <tbody>
           <tr><td>App</td><td>ScriptPlate.js</td></tr>
-          <tr><td>Widget</td><td>ScriptPlate-Widget.js (vorher Kcal-Widget.js)</td></tr>
-          <tr><td>Gemeinsame Logik</td><td>ScriptPlate-Store.js</td></tr>
-          <tr><td>Kurzbefehle</td><td>Nutrition Tracking, Plate Sync (aus Kcal Deficit)</td></tr>
+          <tr><td>Widget</td><td>ScriptPlate.js, Quelltext <code>src/widget.js</code></td></tr>
+          <tr><td>Gemeinsame Logik</td><td>ScriptPlate.js, Quelltext <code>src/store.js</code></td></tr>
+          <tr><td>Kurzbefehl</td><td>ScriptPlate (aus Nutrition Tracking, Plate Sync und Plate Ideas)</td></tr>
         </tbody>
       </table>
-      <p class="small" style="margin-top:10px">kcal.json schreibt der Sync übergangsweise weiter, damit das jetzige Widget bis Schritt 4 läuft.</p>
+      <p class="small" style="margin-top:10px">kcal.json gibt es seit Schritt 5 nicht mehr.</p>
     </div>
     <div>
       <div class="code"><button class="copy" type="button" data-c="f1">Kopieren</button><pre id="f1">iCloud Drive/Scriptable/ScriptPlate/
   meals/2026-12/2026-12-18.iPhone.jsonl
   meals/2026-12/2026-12-18.Mac.jsonl
-  health.json      ← von Plate Sync
-  sync.json        ← Mac-IDs, die in Health stehen
+  weights/2026-12.iPhone.jsonl
+  health.json      ← vom Abgleich
+  sync.iPhone.json ← IDs, die dieses Gerät nach Health übertragen hat
   favorites.json
   settings.json    ← Ziele, Zieldefizit, Gewichtsziel</pre></div>
       <div class="code"><button class="copy" type="button" data-c="f2">Kopieren</button><pre id="f2">{"id":"m_k3f9a2","v":1,"t":"2026-12-18T12:30:00+01:00",
@@ -350,7 +351,7 @@ if Device == "iPhone" {
 <section class="band alt" id="fahrplan">
   <div class="in">
     <h2>Fahrplan in sechs Schritten</h2>
-    <p class="sub">Jeder Schritt ist für sich nutzbar. Das jetzige Widget läuft bis Schritt 4 unverändert weiter.</p>
+    <p class="sub">Schritt 1 bis 5 sind fertig und auf dem iPhone getestet. Als Nächstes kommt Schritt 6, der Plan dafür steht in <a href="plan-schritt-6.md" style="color:var(--green)">plan-schritt-6.md</a>.</p>
     <div class="road" id="road"></div>
   </div>
 </section>
@@ -359,10 +360,12 @@ if Device == "iPhone" {
   <div class="in">
     <h2>Entschieden</h2>
     <ul class="q">
-      <li><b>Quellen:</b> Nur ScriptPlate trägt Ernährung in Health ein. „Heute“ kommt deshalb vollständig aus dem Log, Plate Sync liest nur abgeschlossene Tage.</li>
-      <li><b>Keine Automation:</b> Nach dem Wecker ist das iPhone gesperrt und Health nicht lesbar. Plate Sync läuft nur beim ersten Eintrag des Tages am iPhone.</li>
+      <li><b>Quellen:</b> Nur ScriptPlate trägt Ernährung in Health ein. „Heute“ kommt deshalb vollständig aus dem Log, der Abgleich liest nur abgeschlossene Tage.</li>
+      <li><b>Keine Automation:</b> Nach dem Wecker ist das iPhone gesperrt und Health nicht lesbar. Der Abgleich läuft beim ersten Eintrag des Tages am iPhone oder iPad und wenn Einträge warten.</li>
       <li><b>Barcode:</b> Menge immer in Gramm, die Werte pro 100 g werden umgerechnet.</li>
-      <li><b>Name:</b> Ordner, Repo, Dateien und Texte heißen ScriptPlate. Kurzbefehle und kcal.json behalten ihre Namen bis Schritt 2 und 3, damit die installierte Version weiterläuft.</li>
+      <li><b>Name:</b> Script, Kurzbefehl, Ordner und Repo heißen ScriptPlate.</li>
+      <li><b>Ein Script, ein Kurzbefehl:</b> Entschieden in Schritt 5. Beschreibungen weiter oben, die mehrere Scripts oder Kurzbefehle nennen, zeigen den ursprünglichen Entwurf.</li>
+      <li><b>Gewicht:</b> lässt sich in der App eintragen und geht wie eine Mahlzeit nach Health. Danach zählt der Wert aus Health.</li>
     </ul>
     <footer style="margin-top:28px">Entwurf, Stand 18.12.2026. Grundlage: ScriptPlate-Widget.js (vorher Kcal-Widget.js), „Kcal Deficit“ und „Nutrition Tracking“ (Cherri), ScriptX-Scriptinghandbuch.</footer>
   </div>
@@ -433,11 +436,11 @@ const ideas = [
 document.getElementById('ideas').innerHTML = ideas.map(([t,d,st,p]) => `<div class="idea"><div class="chips">${st.map(s=>`<span class="chip st">Schritt ${s}</span>`).join('')}<span class="chip">${esc(p)}</span></div><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('');
 
 const road = [
-  ['Schritt 1','Datenbasis',['ScriptPlate-Store.js: Log lesen, anhängen, ändern, löschen; Tages- und 7-Tage-Summen; Antwort runSync','Ordner Scriptable/ScriptPlate, settings.json mit Zielen, favorites.json','CSV-Export als Funktion im Store'],'Fertig, wenn ein Testscript Einträge von zwei Geräten korrekt zusammenführt und runSync richtig meldet.'],
-  ['Schritt 2','Nutrition Tracking',['Menü: Text, Foto, Text + Foto, Barcode, Favorit','Barcode über Open Food Facts, Menge in Gramm','KI-Prompt mit name, parts, Spanne; Name und Portionsfaktor beim Bestätigen','4 Werte nach Health wie bisher, dazu eine Zeile ins Log','Plate Sync nur, wenn der Store runSync meldet und das Gerät ein iPhone ist'],'Fertig, wenn der zweite Eintrag des Tages ohne Health-Abfragen durchläuft.'],
-  ['Schritt 3','Plate Sync (aus Kcal Deficit)',['Offene Mac-Einträge mit Originalzeit nach Health, IDs nach sync.json','35 Tage Tageswerte und Gewicht lesen, health.json und übergangsweise kcal.json'],'Fertig, wenn zwei Läufe hintereinander nichts doppelt schreiben.'],
-  ['Schritt 4','Widget',['Vortage aus health.json, heute aus dem Log aller Geräte','Restbudget und Proteinlücke im mittleren und Sperrbildschirm-Widget','Fallback auf kcal.json'],'Fertig, wenn ein Eintrag vom Mac im iPhone-Widget erscheint.'],
-  ['Schritt 5','App (Scriptable)',['WebView-App im Widget-Stil: Heute, Verlauf, Mahlzeit, Favoriten','„＋ Mahlzeit“ über CallbackURL zum Kurzbefehl und zurück','Bearbeiten, Löschen mit Health-Hinweis, Portionsfaktor, Spanne','Verlauf mit eigenem Verbrauch, CSV-Export, „Was soll ich noch essen?“'],'Fertig, wenn eine Mahlzeit von der App aus eingetragen, korrigiert und in Health sichtbar ist.'],
+  ['Schritt 1 ✓','Datenbasis',['ScriptPlate-Store.js: Log lesen, anhängen, ändern, löschen; Tages- und 7-Tage-Summen; Antwort runSync','Ordner Scriptable/ScriptPlate, settings.json mit Zielen, favorites.json','CSV-Export als Funktion im Store'],'Fertig, wenn ein Testscript Einträge von zwei Geräten korrekt zusammenführt und runSync richtig meldet.'],
+  ['Schritt 2 ✓','Nutrition Tracking',['Menü: Text, Foto, Text + Foto, Barcode, Favorit','Barcode über Open Food Facts, Menge in Gramm','KI-Prompt mit name, parts, Spanne; Name und Portionsfaktor beim Bestätigen','4 Werte nach Health wie bisher, dazu eine Zeile ins Log','Plate Sync nur, wenn der Store runSync meldet und das Gerät ein iPhone ist'],'Fertig, wenn der zweite Eintrag des Tages ohne Health-Abfragen durchläuft.'],
+  ['Schritt 3 ✓','Plate Sync (aus Kcal Deficit)',['Offene Mac-Einträge mit Originalzeit nach Health, IDs nach sync.json','35 Tage Tageswerte und Gewicht lesen, health.json und übergangsweise kcal.json'],'Fertig, wenn zwei Läufe hintereinander nichts doppelt schreiben.'],
+  ['Schritt 4 ✓','Widget',['Vortage aus health.json, heute aus dem Log aller Geräte','Restbudget und Proteinlücke im mittleren und Sperrbildschirm-Widget','Fallback auf kcal.json'],'Fertig, wenn ein Eintrag vom Mac im iPhone-Widget erscheint.'],
+  ['Schritt 5 ✓','App (Scriptable)',['WebView-App im Widget-Stil: Heute, Verlauf, Mahlzeit, Favoriten','„＋ Mahlzeit“ über CallbackURL zum Kurzbefehl und zurück','Bearbeiten, Löschen mit Health-Hinweis, Portionsfaktor, Spanne','Verlauf mit eigenem Verbrauch, CSV-Export, „Was soll ich noch essen?“'],'Fertig, wenn eine Mahlzeit von der App aus eingetragen, korrigiert und in Health sichtbar ist.'],
   ['Schritt 6','Mac mit ScriptX',['Eintragen-Dialog mit ai.ask, Foto per Drag &amp; Drop, Nachfragen','Menüleiste, Favoriten-Knöpfe im Desktop-Widget','MCP-Werkzeuge für die Claude-App, Wochenrückblick per Zeitplan'],'Fertig, wenn die App in ScriptX ohne Kurzbefehl auskommt.']
 ];
 document.getElementById('road').innerHTML = road.map(([k,t,l,d]) => `<div class="ph"><div class="k">${k}</div><div><h3>${t}</h3><ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul><div class="done">${d}</div></div></div>`).join('');
