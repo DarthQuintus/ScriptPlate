@@ -79,7 +79,7 @@ Source: [`shortcuts/ScriptPlate.cherri`](../shortcuts/ScriptPlate.cherri). There
 | none | [log a meal](#logging-a-meal), the menu can also start the sync |
 | `ScriptPlate day 2026-12-17` | the same for an earlier day: the shortcut does not write to Apple Health itself, it only logs the meal (at noon of that day), and the sync copies it with its date |
 | `sync` | [sync with Apple Health](#the-sync) |
-| text with `ScriptPlate question` | passes it to Apple Intelligence (`Use Model`, Private Cloud Compute) and returns the answer as text |
+| text with `ScriptPlate question` | passes it to Apple Intelligence (`Use Model`, Private Cloud Compute) and returns the answer as text; `ScriptPlate question pro` uses Cloud Pro |
 
 ## The sync
 
@@ -150,7 +150,9 @@ It needs [`ScriptPlate.js`](../ScriptPlate.js) in Scriptable and, for estimates,
 
 Notes:
 - The output type *Dictionary* of `Use Model` keeps the model from wrapping its answer in a code block or adding text.
-- The shortcut uses the older Scriptable action `ParameterizedRunScriptIntent` on purpose. The newer *Run Script* action in Scriptable 1.8.5 starts the script, but does not pass any input to it.
+- The shortcut uses the *Run Script* action of Scriptable 1.8.2 and newer (`UnifiedRunScriptIntent`) with the input type *Dictionary or List (JSON)*. Without an input type, the script starts without any input.
+- **Model:** *Cloud Pro* needs iCloud+ with 200 GB or more since iOS 27.3, and Shortcuts neither switches to another model nor lets the shortcut catch the error. So the shortcut asks for the plan at the first estimate and saves the answer (`model` in the store, `cloudPro` in `settings.json`). Without the plan, or if the store does not answer, it uses *Cloud*. The answer can be changed in the app (sliders button).
+- **Permissions:** Shortcuts stores *Always Allow* for each action by its UUID. Cherri only writes one if the output of the action is used, so `build.py` adds the missing ones.
 - **On a Mac**, the shortcut calls the store through the app ScriptX, which runs Scriptable scripts, instead of Scriptable. You choose a photo file instead of using the camera and type the barcode number. The meal only goes to the log; the sync copies it to Apple Health on the iPhone or iPad later.
 - The photo has to be inserted directly into the prompt. A separate *Text* action would turn it into its file name.
 - AI estimates from a description or photo can be well off, especially for oil, sauces and portion sizes. Weighing food and using nutrition labels is more accurate.
@@ -164,7 +166,7 @@ cd shortcuts
 python3 build.py ScriptPlate.cherri
 ```
 
-[`build.py`](../shortcuts/build.py) needs Cherri, Python 3 and curl (built with Cherri 2.4.0). It compiles the file with Cherri, restores the raw Health parameters (Cherri 2.4 converts them into a format Shortcuts does not accept there), turns the numbers in the Health filters into whole numbers (Cherri writes them as decimals like `4.0`, and iOS then does not recognize the *Weight* filter), and signs the result. iOS only imports signed shortcuts: on a Mac the script uses the built-in `shortcuts sign` command, on other systems RoutineHub's signing service (HubSign).
+[`build.py`](../shortcuts/build.py) needs Cherri, Python 3 and curl (built with Cherri 2.4.0). It compiles the file with Cherri, restores the raw Health parameters (Cherri 2.4 converts them into a format Shortcuts does not accept there), turns the numbers in the Health filters into whole numbers (Cherri writes them as decimals like `4.0`, and iOS then does not recognize the *Weight* filter), adds missing UUIDs, and signs the result. iOS only imports signed shortcuts: on a Mac the script uses the built-in `shortcuts sign` command, on other systems RoutineHub's signing service (HubSign).
 The shortcut is in English and German. Shortcuts cannot ask for the language of the device, so it looks at the name of the weekday. Menu items cannot be variables, so each of the two menus is there twice; all other texts are variables.
 Cherri has no built-in Health actions yet, so `Find Health Samples`, `Log Health Sample` and `Get Details of Health Sample` are declared as custom actions with their raw Shortcuts parameters at the top of each file.
 
@@ -210,7 +212,7 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 | `health.json` | daily values from Apple Health: `{"updated": …, "dev": …, "weight": …, "days": [{"d", "rest", "active", "kcal", "p", "f", "c", "weight"}]}` |
 | `sync.iPhone.json`, `sync.iPad.json` | `{"ids": […]}`: meals and weights this device has copied to Apple Health |
 | `favorites.json` | favorite meals |
-| `settings.json` | `targetDeficit` (kcal per day), `proteinPerKg`, `fatPerKg`, `targetWeight`, `language` |
+| `settings.json` | `targetDeficit` (kcal per day), `proteinPerKg`, `fatPerKg`, `targetWeight`, `language`, `cloudPro` |
 
 - The log is append-only. A change is a new line with the same `id` and a higher version `v`, a deletion is a line with `"deleted": true`. The highest version wins; if two devices wrote the same version, the later change wins.
 - Each device writes only its own files, so iCloud has no conflicts to resolve.
@@ -218,7 +220,7 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 
 **In the code:** `createStore()` returns the functions `add`, `logFavorite`, `update`, `remove`, `restore`, `addWeight`, `meals`, `totals`, `week`, `budget`, `ownExpenditure`, `review`, `suggest`, `overview`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `language`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
 
-**From a shortcut:** *Run Script* with a dictionary as parameter. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `synced`, `weight`, `health`, `barcode`, `choices`, `favorites`, `csv` or `status`:
+**From a shortcut:** *Run Script* with the input type *Dictionary or List (JSON)*. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `synced`, `weight`, `health`, `barcode`, `choices`, `favorites`, `csv`, `model` or `status`:
 
 ```json
 {"op": "add", "health": true, "meal": {"name": "Muesli", "kcal": 420, "p": 32, "f": 9, "c": 54}}

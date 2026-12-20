@@ -8,7 +8,7 @@
 
 **Your calorie balance on the home screen. Logging a meal takes seconds.**
 
-[**⬇︎ Get the script**](ScriptPlate.js) · [**⬇︎ Get the shortcut**](shortcuts/ScriptPlate.shortcut)
+[**⬇︎ Get the script**](../../releases/latest/download/ScriptPlate.js) · [**⬇︎ Get the shortcut**](../../releases/latest/download/ScriptPlate.shortcut) · [What's new?](../../releases)
 
 iPhone, iPad and Mac · runs in the free app Scriptable · English and German
 
@@ -45,7 +45,7 @@ On the Mac, the same script runs in [**ScriptX**](https://github.com/DarthQuintu
 
 ## Install
 
-You need an iPhone or iPad with Scriptable. AI estimates also need **Apple Intelligence** (for example iPhone 15 Pro or newer, with iOS 26). Without it, you can use barcodes,
+You need an iPhone or iPad with Scriptable 1.8.2 or newer. AI estimates also need **Apple Intelligence** (for example iPhone 15 Pro or newer, with iOS 27). Without it, you can use barcodes,
 favorites and typed values.
 
 **1. Install Scriptable** from the [App Store](https://apps.apple.com/app/scriptable/id1405459188) and open it once. This creates its folder in iCloud Drive.
@@ -72,6 +72,9 @@ Open [ScriptPlate.js](ScriptPlate.js), tap **Raw**, select all and copy. In Scri
 
 <details>
 <summary>You come from an older version</summary>
+
+Always replace both: first the script (step 2), then the shortcut (delete the old one, step 3). Your meals, favorites and goals stay.
+iOS asks for permissions once more for the new shortcut, choose **Always Allow**.
 
 Choose `ScriptPlate` in your widget. Then you can delete the shortcuts **Nutrition Tracking**, **Plate Sync**, **Plate Ideas** and **Kcal Deficit**,
 the scripts `ScriptPlate-Store`, `ScriptPlate-Widget` and `Kcal-Widget`, and the file `kcal.json`.
@@ -126,6 +129,7 @@ The first meal of the day takes a little longer, because the shortcut then updat
 | Protein goal | 2 g/kg | per kg body weight |
 | Target weight | empty | if set, the protein goal and the ratings use it instead of your current weight |
 | Language | automatic | automatic, German or English |
+| Apple Intelligence model | the shortcut asks | Cloud Pro needs iCloud+ with 200 GB or more, Cloud works without a subscription |
 
 The goals apply to all your devices. The shortcut always uses the language of the device.
 
@@ -199,6 +203,8 @@ ScriptX has to be running for the widget, menu bar and schedule. Without Claude,
 | A meal keeps its orange dot | Tap **Sync now** on the iPhone or iPad. |
 | "Your expenditure" shows no value | It needs at least 8 weights over 3 weeks, and meals on most days. |
 | A meal for an earlier day lands on today | Your shortcut is older than the script. Delete it and add it again (step 3). |
+| The AI estimate stops with an error | Cloud Pro does not work without iCloud+ with 200 GB or more. Choose **Cloud** in the settings of the app. |
+| iOS asks for Health again at every meal, or the shortcut shows "Use the new Run Script action" | Your shortcut is outdated. Delete it and add it again (step 3). |
 | On the Mac: "Claude is not ready" | ScriptX › **Settings › AI** shows what is missing. |
 
 Something else? [Open an issue](../../issues) and describe what you see.
@@ -213,7 +219,7 @@ How a script uses AI, the menu bar or widget buttons in ScriptX is explained in 
 
 ScriptPlate is licensed under the [MIT License](LICENSE), © 2026 Anton Angierski. It has no server and no tracking. Meals and daily values are in small files in your iCloud Drive. Only this leaves them:
 
-- **Apple Intelligence** (iPhone and iPad): descriptions, photos and questions are processed on Apple's Private Cloud Compute.
+- **Apple Intelligence** (iPhone and iPad): descriptions, photos and questions are processed on Apple's Private Cloud Compute. The shortcut asks once whether you have iCloud+ with 200 GB or more: then it uses the model Cloud Pro, otherwise Cloud. You can change this in the settings of the app.
 - **Claude** (Mac, only if you set it up): descriptions, photos and the numbers it needs go to Anthropic, and so does what the Claude app reads with the tools.
 - **Barcodes:** the number goes to [Open Food Facts](https://world.openfoodfacts.org), a free food database (data under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
 

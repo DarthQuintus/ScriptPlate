@@ -236,7 +236,7 @@ await test("stores settings and favorites", async () => {
   equal((await phone.settings()).targetDeficit, 300, "setup keeps settings");
   await phone.saveSettings({ targetWeight: 75 });
   const { settings, weight } = await phone.overview();
-  equal([settings, weight], [{ targetDeficit: 300, proteinPerKg: 2, targetWeight: 75, language: null }, 75], "goals for the app");
+  equal([settings, weight], [{ targetDeficit: 300, proteinPerKg: 2, targetWeight: 75, language: null, cloudPro: null }, 75], "goals for the app");
   const favorite = await phone.saveFavorite(await phone.add(bar));
   await phone.saveFavorite({ ...bar, kcal: 190 });
   equal((await phone.favorites()).map((f) => [f.id, f.kcal]), [[favorite.id, 190]], "same name replaces");
@@ -292,6 +292,16 @@ await test("accepts the request of the shortcut, which is all text", async () =>
   equal((await phone.favorites()).length, 0, "no favorite");
   await phone.handle(request("yes"));
   equal((await phone.favorites()).map((x) => x.kcal), [113.4], "favorite");
+});
+
+await test("remembers the model for the shortcut", async () => {
+  const phone = storeOn("iPhone");
+  await phone.saveSettings({ targetDeficit: 300 });
+  equal((await phone.handle({ op: "model" })).pro, "ask", "not answered yet");
+  equal((await phone.handle({ op: "model", pro: "no" })).pro, "no", "answer no");
+  equal((await storeOn("iPad").handle('{"op": "model"}')).pro, "no", "also on the iPad");
+  equal((await phone.handle({ op: "model", pro: "yes" })).pro, "yes", "answer yes");
+  equal([(await phone.settings()).cloudPro, (await phone.settings()).targetDeficit], [true, 300], "keeps the goals");
 });
 
 await test("reads products by barcode", async () => {

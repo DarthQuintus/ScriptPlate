@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS = {
   fatPerKg: 0.8,                  // g per kg body weight
   targetWeight: null,             // kg
   language: null,                 // "en", "de" or null for the language of the device
+  cloudPro: null,                 // true: the shortcut uses Cloud Pro (iCloud+ with 200 GB or more), null: it asks
 };
 
 // ---------- Dates ----------
@@ -574,7 +575,7 @@ function createStore(options = {}) {
   // Everything the app shows
   async function overview() {
     const from = shiftDay(today(), -APP_DAYS);
-    const [w, { targetDeficit, proteinPerKg, targetWeight, language }, done, eaten, known, health, waiting] = [
+    const [w, { targetDeficit, proteinPerKg, targetWeight, language, cloudPro }, done, eaten, known, health, waiting] = [
       await week(), await settings(), await syncedIds(), await meals(from, "9999-12-31"), await repeatable(), await healthDays(),
       [...(await pending()), ...(await pendingWeights())],
     ];
@@ -583,7 +584,7 @@ function createStore(options = {}) {
     const left = await budget({ expenditure: w?.expenditure, weight, kcal: now.kcal, p: now.p });
     return {
       device, today: today(), from, week: w, weight, latestWeight: health.weight, waiting: waiting.length, targetDeficit, budget: left,
-      settings: { targetDeficit, proteinPerKg, targetWeight, language },
+      settings: { targetDeficit, proteinPerKg, targetWeight, language, cloudPro },
       meals: eaten.map((m) => ({ ...m, inHealth: m.health || done.has(m.id) })),
       days: health.days.filter((d) => d.d >= from && d.d <= today()),
       own: await ownExpenditure(), known, ideas: suggest(known, left),
@@ -682,6 +683,13 @@ function createStore(options = {}) {
         case "choices": {
           Object.assign(reply, await choices());
           reply.found = reply.labels.length ? "yes" : "no";
+          return reply;
+        }
+        case "model": {
+          // Which Apple Intelligence model the shortcut uses. It sends "pro" once,
+          // after asking for the iCloud+ plan.
+          const { cloudPro } = r.pro == null ? await settings() : await saveSettings({ cloudPro: isTrue(r.pro) });
+          reply.pro = cloudPro == null ? "ask" : cloudPro ? "yes" : "no";
           return reply;
         }
         case "update": reply.meal = await update(r.id, r.changes || {}); break;

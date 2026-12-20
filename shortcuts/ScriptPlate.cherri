@@ -62,7 +62,15 @@ Start and End.
 
 /* ---------- Use Model: Apple Intelligence (Private Cloud Compute), output as Dictionary ---------- */
 
+// "Apple Intelligence" is the model "Cloud", "Apple Intelligence Pro" is "Cloud Pro".
+// Since iOS 27.3, Cloud Pro needs iCloud+ with 200 GB or more and fails otherwise.
+
 action 'askllm' estimateNutrition(text prompt: 'WFLLMPrompt') {
+    "WFLLMModel": "Apple Intelligence",
+    "WFGenerativeResultType": "Dictionary"
+}
+
+action 'askllm' estimateNutritionPro(text prompt: 'WFLLMPrompt') {
     "WFLLMModel": "Apple Intelligence Pro",
     "WFGenerativeResultType": "Dictionary"
 }
@@ -99,12 +107,23 @@ action 'scanbarcode' scanCode(): text
 
 /* ---------- Scriptable: Run Script "ScriptPlate" with the variable Request ---------- */
 
-// Scriptable 1.8.5 also has a newer "Run Script" action (UnifiedRunScriptIntent).
-// Do not use it: the script starts, but args stays empty (tested on 2026-12-18).
-action 'dk.simonbs.Scriptable.ParameterizedRunScriptIntent' askStore(variable request: 'parameter'): dictionary {
-    "fileName": "ScriptPlate",
-    "runInApp": false,
-    "ShowWhenRun": false
+// The input only arrives with "inputType". Both switches are on if they are missing.
+action 'dk.simonbs.Scriptable.UnifiedRunScriptIntent' askStore(text request: 'json') {
+    "inputType": "json",
+    "savedScript": {
+        "identifier": "ScriptPlate",
+        "title": {"key": "ScriptPlate"},
+        "subtitle": {"key": "ScriptPlate"},
+        "symbol": {"systemName": "curlybraces"}
+    },
+    "OpenWhenRun": false,
+    "ShowWhenRun": false,
+    "AppIntentDescriptor": {
+        "TeamIdentifier": "8NQFWJHC63",
+        "BundleIdentifier": "dk.simonbs.Scriptable",
+        "Name": "Scriptable",
+        "AppIntentIdentifier": "UnifiedRunScriptIntent"
+    }
 }
 
 /* ---------- ScriptX on a Mac: the same script, request and reply as text ---------- */
@@ -123,6 +142,11 @@ action 'local.scriptx.mac.RunScriptIntent' askScriptX(text request: 'input') {
 /* ---------- Use Model: Apple Intelligence (Private Cloud Compute), output as Text ---------- */
 
 action 'askllm' askModel(text prompt: 'WFLLMPrompt'): text {
+    "WFLLMModel": "Apple Intelligence",
+    "WFGenerativeResultType": "Text"
+}
+
+action 'askllm' askModelPro(text prompt: 'WFLLMPrompt'): text {
     "WFLLMModel": "Apple Intelligence Pro",
     "WFGenerativeResultType": "Text"
 }
@@ -373,6 +397,11 @@ const InputText = "{ShortcutInput}"
 if InputText == "sync" {
     @Mode = "sync"
 }
+// The app adds "pro" if Cloud Pro is chosen in its settings
+if InputText contains "ScriptPlate question pro" {
+    const ProIdeasAnswer = askModelPro(InputText)
+    output("{ProIdeasAnswer}")
+}
 if InputText contains "ScriptPlate question" {
     const IdeasAnswer = askModel(InputText)
     output("{IdeasAnswer}")
@@ -502,7 +531,7 @@ if @Mode == "meal" {
             const ProductReplyText = askScriptX("{ProductRequest}")
             @Reply = getDictionary(ProductReplyText)
         } else {
-            @Reply = askStore(ProductRequest)
+            @Reply = askStore("{ProductRequest}")
         }
         const ProductReply = getDictionary(@Reply)
         const ProductFound = getValue(ProductReply, "found")
@@ -529,7 +558,7 @@ if @Mode == "meal" {
             const ChoicesReplyText = askScriptX("{ChoicesRequest}")
             @Reply = getDictionary(ChoicesReplyText)
         } else {
-            @Reply = askStore(ChoicesRequest)
+            @Reply = askStore("{ChoicesRequest}")
         }
         const ChoicesReply = getDictionary(@Reply)
         const ChoicesFound = getValue(ChoicesReply, "found")
@@ -554,8 +583,51 @@ if @Mode == "meal" {
 if @Mode == "meal" {
     // 2. Get the values: from the model, or from the store (barcode, favorite).
     if @Source == "ai" {
-        // The weekday tells the model the language of the device.
-        const Answer = estimateNutrition("Analyze this food input and return ONLY a JSON-formatted answer with the keys 'name', 'calories', 'calories_min', 'calories_max', 'fat', 'carbs', 'protein' and 'parts'.\n'name' is a short name of the meal (at most 5 words). 'parts' is one text with the ingredients and their estimated amounts, separated by semicolons. Write both in the language of the description, or without a description in the language of the word '{Weekday}'.\nAll other values must be plain numbers (calories in kcal, macros in grams) for the whole meal. 'calories_min' and 'calories_max' are the realistic range of your estimate.\nInput:\nDescription: {@Description}\nPhoto: {@Photo}")
+        // Cloud Pro needs iCloud+ with 200 GB or more. Ask once, the store remembers it.
+        const ModelRequest = {"op": "model"}
+        @Reply = ""
+        if @Mac == "yes" {
+            const ModelReplyText = askScriptX("{ModelRequest}")
+            @Reply = getDictionary(ModelReplyText)
+        } else {
+            @Reply = askStore("{ModelRequest}")
+        }
+        const ModelReply = getDictionary(@Reply)
+        const ProValue = getValue(ModelReply, "pro")
+        @Pro = "{ProValue}"
+        if @Pro == "ask" {
+            if @German == "yes" {
+                menu "Hast du iCloud+ mit 200 GB oder mehr?\nDann schätzt das stärkere Modell Cloud Pro. Du kannst das später in der App ändern." {
+                    item "Ja":
+                        @Pro = "yes"
+                    item "Nein":
+                        @Pro = "no"
+                }
+            } else {
+                menu "Do you have iCloud+ with 200 GB or more?\nThen the stronger model Cloud Pro estimates. You can change this later in the app." {
+                    item "Yes":
+                        @Pro = "yes"
+                    item "No":
+                        @Pro = "no"
+                }
+            }
+            const ProRequest = {"op": "model", "pro": "{@Pro}"}
+            if @Mac == "yes" {
+                askScriptX("{ProRequest}")
+            } else {
+                askStore("{ProRequest}")
+            }
+        }
+
+        // The weekday tells the model the language of the device. The photo has to be
+        // in the prompt itself, so the prompt is there twice.
+        @Estimate = ""
+        if @Pro == "yes" {
+            @Estimate = estimateNutritionPro("Analyze this food input and return ONLY a JSON-formatted answer with the keys 'name', 'calories', 'calories_min', 'calories_max', 'fat', 'carbs', 'protein' and 'parts'.\n'name' is a short name of the meal (at most 5 words). 'parts' is one text with the ingredients and their estimated amounts, separated by semicolons. Write both in the language of the description, or without a description in the language of the word '{Weekday}'.\nAll other values must be plain numbers (calories in kcal, macros in grams) for the whole meal. 'calories_min' and 'calories_max' are the realistic range of your estimate.\nInput:\nDescription: {@Description}\nPhoto: {@Photo}")
+        } else {
+            @Estimate = estimateNutrition("Analyze this food input and return ONLY a JSON-formatted answer with the keys 'name', 'calories', 'calories_min', 'calories_max', 'fat', 'carbs', 'protein' and 'parts'.\n'name' is a short name of the meal (at most 5 words). 'parts' is one text with the ingredients and their estimated amounts, separated by semicolons. Write both in the language of the description, or without a description in the language of the word '{Weekday}'.\nAll other values must be plain numbers (calories in kcal, macros in grams) for the whole meal. 'calories_min' and 'calories_max' are the realistic range of your estimate.\nInput:\nDescription: {@Description}\nPhoto: {@Photo}")
+        }
+        const Answer = getDictionary(@Estimate)
         @Name = getValue(Answer, "name")
         @BaseCalories = getValue(Answer, "calories")
         @BaseFat = getValue(Answer, "fat")
@@ -677,7 +749,7 @@ if @Mode == "meal" {
         const LogReplyText = askScriptX("{LogRequest}")
         @Reply = getDictionary(LogReplyText)
     } else {
-        @Reply = askStore(LogRequest)
+        @Reply = askStore("{LogRequest}")
     }
     const LogReply = getDictionary(@Reply)
     const Next = getValue(LogReply, "next")
@@ -708,7 +780,8 @@ if @Mode == "sync" {
 
     // 7. Meals from the Mac and the app
     const PendingRequest = {"op": "pending"}
-    const PendingReply = askStore(PendingRequest)
+    const PendingAnswer = askStore("{PendingRequest}")
+    const PendingReply = getDictionary(PendingAnswer)
     const PendingNext = getValue(PendingReply, "next")
     const PendingState = "{PendingNext}"
     if PendingState == "error" {
@@ -742,7 +815,8 @@ if @Mode == "sync" {
         logCarbsAt(MealDate)
         logProteinAt(MealDate)
         const SyncedRequest = {"op": "synced", "id": "{Id}"}
-        const SyncedReply = askStore(SyncedRequest)
+        const SyncedAnswer = askStore("{SyncedRequest}")
+        const SyncedReply = getDictionary(SyncedAnswer)
         const SyncedNext = getValue(SyncedReply, "next")
         const SyncedState = "{SyncedNext}"
         if !SyncedState {
@@ -774,7 +848,8 @@ if @Mode == "sync" {
         @Weight = getValue(Entry, "kg")
         logWeightAt(EntryDate)
         const EntryRequest = {"op": "synced", "id": "{EntryId}"}
-        const EntryReply = askStore(EntryRequest)
+        const EntryAnswer = askStore("{EntryRequest}")
+        const EntryReply = getDictionary(EntryAnswer)
         const EntryNext = getValue(EntryReply, "next")
         const EntryState = "{EntryNext}"
         if !EntryState {
@@ -840,7 +915,8 @@ if @Mode == "sync" {
 
     // 9. Save
     const HealthRequest = {"op": "health", "rest": "{RestingText}", "active": "{ActiveText}", "kcal": "{EnergyText}", "p": "{ProteinText}", "f": "{FatText}", "c": "{CarbsText}", "weight": "{WeightText}", "latestWeight": "{LatestWeight}"}
-    const HealthReply = askStore(HealthRequest)
+    const HealthAnswer = askStore("{HealthRequest}")
+    const HealthReply = getDictionary(HealthAnswer)
     const HealthNext = getValue(HealthReply, "next")
     const HealthState = "{HealthNext}"
     if !HealthState {

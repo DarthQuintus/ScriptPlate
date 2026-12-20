@@ -8,7 +8,7 @@
 
 **Deine Kalorienbilanz auf dem Home-Bildschirm. Eine Mahlzeit ist in Sekunden eingetragen.**
 
-[**⬇︎ Script laden**](ScriptPlate.js) · [**⬇︎ Kurzbefehl laden**](shortcuts/ScriptPlate.shortcut)
+[**⬇︎ Script laden**](../../releases/latest/download/ScriptPlate.js) · [**⬇︎ Kurzbefehl laden**](../../releases/latest/download/ScriptPlate.shortcut) · [Was ist neu?](../../releases)
 
 iPhone, iPad und Mac · läuft in der kostenlosen App Scriptable · Deutsch und Englisch
 
@@ -45,7 +45,7 @@ Auf dem Mac läuft dasselbe Script in [**ScriptX**](https://github.com/DarthQuin
 
 ## Installieren
 
-Du brauchst ein iPhone oder iPad mit Scriptable. Für KI-Schätzungen ist außerdem **Apple Intelligence** nötig (zum Beispiel iPhone 15 Pro oder neuer, mit iOS 26). Ohne geht es mit Barcode,
+Du brauchst ein iPhone oder iPad mit Scriptable 1.8.2 oder neuer. Für KI-Schätzungen ist außerdem **Apple Intelligence** nötig (zum Beispiel iPhone 15 Pro oder neuer, mit iOS 27). Ohne geht es mit Barcode,
 Favoriten und selbst eingegebenen Werten.
 
 **1. Scriptable installieren**, aus dem [App Store](https://apps.apple.com/app/scriptable/id1405459188), und einmal öffnen. Dabei entsteht der Ordner in iCloud Drive.
@@ -72,6 +72,9 @@ Danach den Kurzbefehl einmal starten, **Mit Apple Health abgleichen** wählen un
 
 <details>
 <summary>Du kommst von einer älteren Version</summary>
+
+Ersetze immer beides: zuerst das Script (Schritt 2), dann den Kurzbefehl (alten löschen, Schritt 3). Deine Mahlzeiten, Favoriten und Ziele bleiben.
+iOS fragt beim neuen Kurzbefehl noch einmal nach den Freigaben, wähle dort **Immer erlauben**.
 
 Wähle in deinem Widget `ScriptPlate`. Danach kannst du die Kurzbefehle **Nutrition Tracking**, **Plate Sync**, **Plate Ideas** und **Kcal Deficit** löschen,
 ebenso die Scripts `ScriptPlate-Store`, `ScriptPlate-Widget` und `Kcal-Widget` und die Datei `kcal.json`.
@@ -126,6 +129,7 @@ Die erste Mahlzeit des Tages dauert etwas länger, weil der Kurzbefehl danach au
 | Proteinziel | 2 g/kg | pro kg Körpergewicht |
 | Zielgewicht | leer | wenn gesetzt, rechnen Proteinziel und Bewertungen damit statt mit deinem aktuellen Gewicht |
 | Sprache | automatisch | Automatisch, Deutsch oder Englisch |
+| Modell von Apple Intelligence | Kurzbefehl fragt | Cloud Pro braucht iCloud+ mit mindestens 200 GB, Cloud geht ohne Abo |
 
 Die Ziele gelten auf allen deinen Geräten. Der Kurzbefehl nutzt immer die Sprache des Geräts.
 
@@ -199,6 +203,8 @@ Für Widget, Menüleiste und Zeitplan muss ScriptX laufen. Ohne Claude funktioni
 | Eine Mahlzeit behält den orangen Punkt | Tippe am iPhone oder iPad auf **Jetzt abgleichen**. |
 | „Dein Energiebedarf“ zeigt keinen Wert | Nötig sind mindestens 8 Gewichtswerte über 3 Wochen und Mahlzeiten an den meisten Tagen. |
 | Eine Mahlzeit für einen früheren Tag landet bei heute | Dein Kurzbefehl ist älter als das Script. Lösche ihn und füge ihn neu hinzu (Schritt 3). |
+| Die KI-Schätzung bricht mit einem Fehler ab | Ohne iCloud+ mit mindestens 200 GB geht Cloud Pro nicht. Wähle in den Einstellungen der App **Cloud**. |
+| iOS fragt bei jeder Mahlzeit erneut nach Health, oder am Kurzbefehl steht „Use the new Run Script action“ | Dein Kurzbefehl ist veraltet. Lösche ihn und füge ihn neu hinzu (Schritt 3). |
 | Auf dem Mac: „Claude ist nicht bereit“ | ScriptX › **Einstellungen › KI** zeigt, was fehlt. |
 
 Etwas anderes? [Erstelle ein Issue](../../issues) und beschreib, was du siehst.
@@ -213,7 +219,7 @@ Wie ein Script in ScriptX KI, Menüleiste und Widget-Knöpfe nutzt, steht in der
 
 ScriptPlate steht unter der [MIT-Lizenz](LICENSE), © 2026 Anton Angierski. Es gibt keinen Server und kein Tracking. Mahlzeiten und Tageswerte liegen in kleinen Dateien in deinem iCloud Drive. Nur das hier verlässt sie:
 
-- **Apple Intelligence** (iPhone und iPad): Beschreibungen, Fotos und Fragen werden in Apples Private Cloud Compute verarbeitet.
+- **Apple Intelligence** (iPhone und iPad): Beschreibungen, Fotos und Fragen werden in Apples Private Cloud Compute verarbeitet. Der Kurzbefehl fragt einmal, ob du iCloud+ mit 200 GB oder mehr hast: Dann nutzt er das Modell Cloud Pro, sonst Cloud. Ändern kannst du das in den Einstellungen der App.
 - **Claude** (Mac, nur wenn du es einrichtest): Beschreibungen, Fotos und die nötigen Zahlen gehen an Anthropic, ebenso alles, was die Claude-App über die Werkzeuge liest.
 - **Barcodes:** Die Nummer geht an [Open Food Facts](https://world.openfoodfacts.org), eine freie Lebensmittel-Datenbank (Daten unter der [ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
 

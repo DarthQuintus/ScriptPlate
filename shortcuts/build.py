@@ -12,7 +12,10 @@ Steps:
    and writes every number as a decimal (4.0). iOS saves these filter values
    as whole numbers (4), and the "Weight" filter is not recognized otherwise
    (it falls back to "Steps, last 7 days").
-4. Sign: on macOS with `shortcuts sign`, elsewhere with RoutineHub's
+4. Give the actions that pass data to Health and to other apps a UUID: Cherri
+   only adds one if the output is used, and Shortcuts stores "Always Allow" by
+   the UUID of the action.
+5. Sign: on macOS with `shortcuts sign`, elsewhere with RoutineHub's
    signing service (HubSign, the same service Cherri uses on Linux).
 
 Needs Cherri (https://cherrilang.org), Python 3 and curl.
@@ -24,13 +27,19 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import uuid
 
 HUBSIGN_URL = "https://hubsign.routinehub.services/sign"
 
 
 # Parameters that Shortcuts expects as plain dictionaries
 RAW_PARAMETERS = ("WFQuantitySampleQuantity", "WFContentItemFilter", "WFWorkflow", "WFFolder", "WFFile",
-                  "WFTextActionText", "AppIntentDescriptor")
+                  "WFTextActionText", "AppIntentDescriptor", "savedScript")
+
+
+# Actions that ask for permission to share data
+SHARING_ACTIONS = ("is.workflow.actions.health.quantity.log", "dk.simonbs.Scriptable.UnifiedRunScriptIntent",
+                   "local.scriptx.mac.RunScriptIntent")
 
 
 def unpack_item(item):
@@ -91,6 +100,17 @@ def fix_filters(shortcut):
             params["WFContentItemFilter"] = to_int(params["WFContentItemFilter"])
 
 
+def add_uuids(shortcut):
+    """The same UUIDs in every build, as long as the order of these actions stays the same."""
+    counts = dict.fromkeys(SHARING_ACTIONS, 0)
+    for action in shortcut["WFWorkflowActions"]:
+        name = action["WFWorkflowActionIdentifier"]
+        if name in counts:
+            params = action.setdefault("WFWorkflowActionParameters", {})
+            params.setdefault("UUID", str(uuid.uuid5(uuid.NAMESPACE_URL, f"ScriptPlate/{name}/{counts[name]}")).upper())
+            counts[name] += 1
+
+
 def sign(xml, name, out_path):
     if sys.platform == "darwin":
         with tempfile.TemporaryDirectory() as tmp:
@@ -130,6 +150,7 @@ def main():
 
     unpack_raw_parameters(shortcut)
     fix_filters(shortcut)
+    add_uuids(shortcut)
     xml = plistlib.dumps(shortcut, fmt=plistlib.FMT_XML)
     out_path = os.path.join(folder, name + ".shortcut")
     sign(xml, name, out_path)

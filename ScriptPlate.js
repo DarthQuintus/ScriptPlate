@@ -93,6 +93,7 @@ const DEFAULT_SETTINGS = {
   fatPerKg: 0.8,                  // g per kg body weight
   targetWeight: null,             // kg
   language: null,                 // "en", "de" or null for the language of the device
+  cloudPro: null,                 // true: the shortcut uses Cloud Pro (iCloud+ with 200 GB or more), null: it asks
 };
 
 // ---------- Dates ----------
@@ -630,7 +631,7 @@ function createStore(options = {}) {
   // Everything the app shows
   async function overview() {
     const from = shiftDay(today(), -APP_DAYS);
-    const [w, { targetDeficit, proteinPerKg, targetWeight, language }, done, eaten, known, health, waiting] = [
+    const [w, { targetDeficit, proteinPerKg, targetWeight, language, cloudPro }, done, eaten, known, health, waiting] = [
       await week(), await settings(), await syncedIds(), await meals(from, "9999-12-31"), await repeatable(), await healthDays(),
       [...(await pending()), ...(await pendingWeights())],
     ];
@@ -639,7 +640,7 @@ function createStore(options = {}) {
     const left = await budget({ expenditure: w?.expenditure, weight, kcal: now.kcal, p: now.p });
     return {
       device, today: today(), from, week: w, weight, latestWeight: health.weight, waiting: waiting.length, targetDeficit, budget: left,
-      settings: { targetDeficit, proteinPerKg, targetWeight, language },
+      settings: { targetDeficit, proteinPerKg, targetWeight, language, cloudPro },
       meals: eaten.map((m) => ({ ...m, inHealth: m.health || done.has(m.id) })),
       days: health.days.filter((d) => d.d >= from && d.d <= today()),
       own: await ownExpenditure(), known, ideas: suggest(known, left),
@@ -738,6 +739,13 @@ function createStore(options = {}) {
         case "choices": {
           Object.assign(reply, await choices());
           reply.found = reply.labels.length ? "yes" : "no";
+          return reply;
+        }
+        case "model": {
+          // Which Apple Intelligence model the shortcut uses. It sends "pro" once,
+          // after asking for the iCloud+ plan.
+          const { cloudPro } = r.pro == null ? await settings() : await saveSettings({ cloudPro: isTrue(r.pro) });
+          reply.pro = cloudPro == null ? "ask" : cloudPro ? "yes" : "no";
           return reply;
         }
         case "update": reply.meal = await update(r.id, r.changes || {}); break;
@@ -1539,7 +1547,8 @@ const TEXTS = {
     kcalBad: "Please enter the calories.",
     settings: "Settings", goals: "Goals", language: "Language", automatic: "Automatic",
     languageHint: "Automatic uses the language of your device. The choice applies to app and widget on all your devices.",
-    languageShortcut: "The shortcut always uses the language of the device.", planDeficit: "Deficit", planSurplus: "Surplus", perDay: "kcal per day (0 = keep your weight)",
+    languageShortcut: "The shortcut always uses the language of the device.", model: "Apple Intelligence model",
+    modelHint: "Cloud Pro needs iCloud+ with 200 GB or more. Cloud works without a subscription.", planDeficit: "Deficit", planSurplus: "Surplus", perDay: "kcal per day (0 = keep your weight)",
     proteinGoal: "Protein goal in g per kg body weight", targetWeight: "Target weight in kg (optional)",
     targetHint: "With a target weight, the protein goal and the ratings use it instead of your current weight.",
     current: (kg) => `Currently ${kg} kg`, result: "Per day", noResult: "Shown as soon as there is Health data.",
@@ -1591,7 +1600,8 @@ const TEXTS = {
     kcalBad: "Bitte gib die Kalorien ein.",
     settings: "Einstellungen", goals: "Ziele", language: "Sprache", automatic: "Automatisch",
     languageHint: "Automatisch nimmt die Sprache deines Geräts. Die Auswahl gilt für App und Widget auf allen deinen Geräten.",
-    languageShortcut: "Der Kurzbefehl nutzt immer die Gerätesprache.", planDeficit: "Defizit", planSurplus: "Überschuss", perDay: "kcal pro Tag (0 = Gewicht halten)",
+    languageShortcut: "Der Kurzbefehl nutzt immer die Gerätesprache.", model: "Modell von Apple Intelligence",
+    modelHint: "Cloud Pro braucht iCloud+ mit mindestens 200 GB. Cloud geht ohne Abo.", planDeficit: "Defizit", planSurplus: "Überschuss", perDay: "kcal pro Tag (0 = Gewicht halten)",
     proteinGoal: "Proteinziel in g pro kg Körpergewicht", targetWeight: "Zielgewicht in kg (optional)",
     targetHint: "Mit einem Zielgewicht rechnen Proteinziel und Bewertungen damit statt mit deinem aktuellen Gewicht.",
     current: (kg) => `Aktuell ${kg} kg`, result: "Pro Tag", noResult: "Erscheint, sobald es Health-Daten gibt.",
@@ -2161,11 +2171,11 @@ function ui(START, T, SCALES, MAC) {
     open(`${head(T.weight, T.save, "saveWeight")}<label>${T.weightHint}<input id="kg" inputmode="decimal" autocomplete="off" placeholder="${S.latestWeight == null ? "" : plain(S.latestWeight)}"></label>`);
     $("kg").focus();
   }
-  // ----- Settings: goals and language -----
+  // ----- Settings: goals, language and model -----
   const exact = (n) => String(n).replace(".", T.locale === "de-DE" ? "," : ".");
   function settingsSheet() {
-    const { targetDeficit, proteinPerKg, targetWeight, language } = S.settings, weight = S.latestWeight ?? S.week?.weight;
-    draft = { surplus: targetDeficit < 0, language: language || "" };
+    const { targetDeficit, proteinPerKg, targetWeight, language, cloudPro } = S.settings, weight = S.latestWeight ?? S.week?.weight;
+    draft = { surplus: targetDeficit < 0, language: language || "", cloudPro };
     open(`${head(T.settings, T.save, "saveSettings")}
       <h3>${T.goals}</h3>
       <div class="seg">${[[0, T.planDeficit], [1, T.planSurplus]].map(([x, label]) => `<button data-do="plan" data-x="${x}" aria-pressed="${draft.surplus === !!x}">${label}</button>`).join("")}</div>
@@ -2176,7 +2186,10 @@ function ui(START, T, SCALES, MAC) {
       <p id="result" aria-live="polite"></p>
       <h3 style="margin-top:24px">${T.language}</h3>
       <div class="seg languages" role="group" aria-label="${T.language}">${[["", T.automatic], ["de", "Deutsch"], ["en", "English"]].map(([x, label]) => `<button data-do="language" data-l="${x}" aria-pressed="${draft.language === x}">${label}</button>`).join("")}</div>
-      <p class="sub">${T.languageHint}${MAC ? "" : ` ${T.languageShortcut}`}</p>`);
+      <p class="sub">${T.languageHint}${MAC ? "" : ` ${T.languageShortcut}`}</p>
+      ${MAC ? "" : `<h3 style="margin-top:24px">${T.model}</h3>
+      <div class="seg" role="group" aria-label="${T.model}">${[["no", "Cloud"], ["yes", "Cloud Pro"]].map(([x, label]) => `<button data-do="model" data-m="${x}" aria-pressed="${draft.cloudPro === (x === "yes")}">${label}</button>`).join("")}</div>
+      <p class="sub">${T.modelHint}</p>`}`);
     showResult();
   }
   // The values in the sheet, "bad" is the text for the first invalid one
@@ -2185,7 +2198,7 @@ function ui(START, T, SCALES, MAC) {
     const text = $("target").value.trim(), target = text ? parse(text) : null;
     const bad = kcal == null || kcal > 2000 ? T.planBad : perKg == null || perKg < 0.5 || perKg > 4 ? T.proteinBad
       : text && (target == null || target < 20 || target > 400) ? T.weightBad : null;
-    return { bad, values: { targetDeficit: draft.surplus && kcal ? -kcal : kcal, proteinPerKg: perKg, targetWeight: target, language: draft.language || null } };
+    return { bad, values: { targetDeficit: draft.surplus && kcal ? -kcal : kcal, proteinPerKg: perKg, targetWeight: target, language: draft.language || null, cloudPro: draft.cloudPro ?? null } };
   }
   function showResult() {
     const { bad, values } = readSettings(), weight = values.targetWeight ?? S.latestWeight ?? S.week?.weight, need = S.week?.expenditure;
@@ -2269,6 +2282,10 @@ function ui(START, T, SCALES, MAC) {
     language: (d) => {
       draft.language = d.l;
       for (const b of sheet.querySelectorAll("[data-l]")) b.setAttribute("aria-pressed", String(b.dataset.l === d.l));
+    },
+    model: (d) => {
+      draft.cloudPro = d.m === "yes";
+      for (const b of sheet.querySelectorAll("[data-m]")) b.setAttribute("aria-pressed", String(b.dataset.m === d.m));
     },
     saveSettings: () => {
       const { bad, values } = readSettings();
@@ -2557,7 +2574,7 @@ async function main() {
     async ask() {
       try {
         const prompt = ideasPrompt(state);
-        const text = await (mac ? mac.ask(prompt) : runShortcut(`ScriptPlate question: ${prompt}`));
+        const text = await (mac ? mac.ask(prompt) : runShortcut(`ScriptPlate question${state.settings.cloudPro ? " pro" : ""}: ${prompt}`));
         call("answer", text, text ? null : T.noAnswer(ai));
       } catch (e) {
         call("answer", null, mac ? mac.errorText(e) : leftEarly(e) ? T.early : T.shortcutError(e.message));
