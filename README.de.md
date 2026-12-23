@@ -217,7 +217,7 @@ Wie ein Script in ScriptX KI, Menüleiste und Widget-Knöpfe nutzt, steht in der
 
 ## Lizenz und Datenschutz
 
-ScriptPlate steht unter der [MIT-Lizenz](LICENSE), © 2026 Anton Angierski. Es gibt keinen Server und kein Tracking. Mahlzeiten und Tageswerte liegen in kleinen Dateien in deinem iCloud Drive. Nur das hier verlässt sie:
+ScriptPlate steht unter der [MIT-Lizenz](LICENSE). Es gibt keinen Server und kein Tracking. Mahlzeiten und Tageswerte liegen in kleinen Dateien in deinem iCloud Drive. Nur das hier verlässt sie:
 
 - **Apple Intelligence** (iPhone und iPad): Beschreibungen, Fotos und Fragen werden in Apples Private Cloud Compute verarbeitet. Der Kurzbefehl fragt einmal, ob du iCloud+ mit 200 GB oder mehr hast: Dann nutzt er das Modell Cloud Pro, sonst Cloud. Ändern kannst du das in den Einstellungen der App.
 - **Claude** (Mac, nur wenn du es einrichtest): Beschreibungen, Fotos und die nötigen Zahlen gehen an Anthropic, ebenso alles, was die Claude-App über die Werkzeuge liest.

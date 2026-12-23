@@ -217,7 +217,7 @@ How a script uses AI, the menu bar or widget buttons in ScriptX is explained in 
 
 ## License and privacy
 
-ScriptPlate is licensed under the [MIT License](LICENSE), © 2026 Anton Angierski. It has no server and no tracking. Meals and daily values are in small files in your iCloud Drive. Only this leaves them:
+ScriptPlate is licensed under the [MIT License](LICENSE). It has no server and no tracking. Meals and daily values are in small files in your iCloud Drive. Only this leaves them:
 
 - **Apple Intelligence** (iPhone and iPad): descriptions, photos and questions are processed on Apple's Private Cloud Compute. The shortcut asks once whether you have iCloud+ with 200 GB or more: then it uses the model Cloud Pro, otherwise Cloud. You can change this in the settings of the app.
 - **Claude** (Mac, only if you set it up): descriptions, photos and the numbers it needs go to Anthropic, and so does what the Claude app reads with the tools.
