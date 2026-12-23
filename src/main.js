@@ -46,7 +46,6 @@ const SCALE_COLORS = {
   red: "#ff453a", orange: "#ff9f0a", yellow: "#ffd60a", lightGreen: "#a8dc3c", darkGreen: "#30c45a",
 };
 
-const STARTED = Date.now();
 let language = "en";              // set at the start below, and by the app when you change it
 const ON_MAC = typeof ScriptX !== "undefined";  // the app ScriptX runs Scriptable scripts on a Mac
 

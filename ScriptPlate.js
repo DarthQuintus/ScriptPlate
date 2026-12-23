@@ -48,7 +48,6 @@ const SCALE_COLORS = {
   red: "#ff453a", orange: "#ff9f0a", yellow: "#ffd60a", lightGreen: "#a8dc3c", darkGreen: "#30c45a",
 };
 
-const STARTED = Date.now();
 let language = "en";              // set at the start below, and by the app when you change it
 const ON_MAC = typeof ScriptX !== "undefined";  // the app ScriptX runs Scriptable scripts on a Mac
 
@@ -2603,9 +2602,6 @@ async function main() {
   await view.loadHTML(pageHTML(state));
   if (problem) call("update", null, problem);
   let closed = false, lastError = "", lastLook = Date.now();
-  // Scriptable on iOS: a view that is shown too early collapses to 0x0 and stays
-  // black. So wait until 1.2 s after the start and 0.5 s after loading the page.
-  if (!ON_MAC) await sleep(Math.max(500, 1200 - (Date.now() - STARTED)));
   const shown = view.present(true).finally(() => { closed = true; });
 
   // Scriptable needs a simple value as the last expression, the result comes
