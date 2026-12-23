@@ -1140,6 +1140,11 @@ async function main() {
     for (const request of JSON.parse((await evaluate("completion(App.poll())", true)) || "[]")) start(request);
     while (calls.length) await evaluate(calls.shift(), false);
   }
+  // IMPORTANT, do not remove or shorten: no evaluateJavaScript for 1.2 s after
+  // present() in Scriptable. A call during the opening animation can shrink the
+  // view to 0x0, and the screen stays black. The view itself opens at once, so
+  // do not wait before present(): that only makes the start slower.
+  if (!ON_MAC) await sleep(1200);
   while (!closed) {
     try {
       await exchange();

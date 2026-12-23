@@ -174,6 +174,11 @@ Cherri has no built-in Health actions yet, so `Find Health Samples`, `Log Health
 
 It has two parts. `ui()` is the page and runs inside a `WebView`. The rest runs in Scriptable: it reads and writes the files through the store and starts the shortcuts. The page has no access to Scriptable, so it collects its requests in a list. The script fetches the list about five times per second (`App.poll()`) and answers with the complete new state (`App.update()`).
 
+> [!IMPORTANT]
+> **Never call `evaluateJavaScript` in the first 1.2 seconds after `present()` in Scriptable (iPhone and iPad). Do not remove or shorten this pause.**
+
+A call during the opening animation can shrink the view to 0x0. The screen then stays black although the script keeps running. This was measured on an iPhone with iOS 27.2.1 in two other scripts with the same structure: 4 of 16 starts were black without the pause, 0 of 12 with it. The pause is right before the polling loop in `src/app.js`. The view itself opens at once, so do not wait *before* `present()`: that only makes the start slower. ScriptX on a Mac does not need the pause and cannot reproduce the problem, so test changes to the start on an iPhone.
+
 - **Layout:** the tabs and the buttons at the bottom are fixed, only `main` in between scrolls. On iPhone and iPad in portrait, the icon (`src/icon.js`) and the title are between *Close* and the share button of Scriptable: the page is below that transparent bar, which iOS reports as a safe area of 60 px or more at the top.
 - **Text size:** all sizes are in `rem`. `measure()` reads the text size of iOS (`-apple-system-body`, 17 px by default, at most 34 px here) and sets it for the page. From 22 px on, the class `big` puts things below each other.
 - **+ Meal** (iPhone and iPad) starts the shortcut with a `CallbackURL`, and Shortcuts returns to the app afterwards. The app also reloads the log whenever it becomes visible again, because the callback is lost if you switch back by hand.
