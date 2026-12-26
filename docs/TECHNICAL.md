@@ -93,7 +93,7 @@ Meals logged on a Mac or as a favorite in the app are only in the ScriptPlate lo
 2. writes four `Log Health Sample` actions with that date,
 3. marks the meal as synced (`synced`, stored in `sync.iPhone.json` or `sync.iPad.json`).
 
-Each meal is marked right after it was written, so a second run finds nothing left to do. If the shortcut is interrupted between steps 2 and 3, that one meal is written again at the next run. Changing or deleting a meal in the log later does not change Apple Health.
+Each meal is marked right after it was written, so a second run finds nothing left to do. If the shortcut is interrupted between steps 2 and 3, that one meal is written again at the next run. Changing or deleting a meal in the log later does not change Apple Health, with one exception: a meal that is moved to another day is copied again with its new date. For that, it gets a new `syncId`, which `pending` returns as `id` and the `sync.*.json` files store. The old entry stays in Apple Health until you delete it there. `resync` does the same for a meal that is missing in Apple Health, without moving it.
 
 iPhone and iPad copy their own entries and those of a Mac right away. Entries of each other are only taken over after 10 minutes, because the other device is probably copying them itself. One gap remains: if both devices sync at nearly the same time, before iCloud has copied the list of the other one, a meal from the Mac can be written twice.
 
@@ -187,7 +187,8 @@ A call during the opening animation can shrink the view to 0x0. The screen then 
 - **Manual** (iPhone and iPad, on a Mac in the sheet of **+ Meal**) logs typed values like a favorite.
 - **Earlier days:** if one is shown, **+ Meal** sends it to the shortcut and **Manual** starts with noon of that day.
 - **Deleting** does not ask, but can be undone: `restore` in the store writes the meal again with a higher version.
-- **Changes** only affect the log. If the meal is in Apple Health already, the app explains that and opens the Health app. Typing in other calories removes the estimated range, a portion factor scales it.
+- **Copy to Apple Health again** (in a meal that counts as copied) puts the meal back on the waiting list. It is meant for meals that are missing in Apple Health; the store cannot check that, so the app asks first.
+- **Changes** only affect the log. If the meal is in Apple Health already, the app explains that and opens the Health app. After a move to another day, it asks you to delete the old entry there, because the sync copies the meal to the new day. Typing in other calories removes the estimated range, a portion factor scales it.
 - **What should I eat?** lists up to three favorites or meals of the last 7 days that fit into the remaining calories, whole or as a half portion, sorted by how much of the missing protein they cover (`suggest` in the store). *Ask Apple Intelligence* sends what is left and up to 15 known meals to the shortcut, which returns the answer as text. On a Mac, the button asks Claude.
 - **Your expenditure** (`ownExpenditure`): average intake − weight change per day × 7,700 kcal. The weight change is the slope of a line through all weights of the last 35 days; the ± value is twice its standard error. It is only shown with at least 8 weights over at least 21 days and meals on at least 80 % of these days. Days that were logged only partly make the result too low.
 - **Language** (sliders button): automatic, German or English, stored as `language` in `settings.json` (`null` is automatic: German on a German device, otherwise English). `language()` in the store decides at every start, for app, widget, menu bar and weekly review. The open app switches at once (`App.language()`). The shortcut does not know this setting and uses the language of the device.
@@ -215,7 +216,7 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 | `meals/2026-12/2026-12-18.iPhone.jsonl` | one meal per line, one file per day and device |
 | `weights/2026-12.iPhone.jsonl` | weights entered in the app: `{"id", "t", "kg", "dev"}`, one file per month and device |
 | `health.json` | daily values from Apple Health: `{"updated": …, "dev": …, "weight": …, "days": [{"d", "rest", "active", "kcal", "p", "f", "c", "weight"}]}` |
-| `sync.iPhone.json`, `sync.iPad.json` | `{"ids": […]}`: meals and weights this device has copied to Apple Health |
+| `sync.iPhone.json`, `sync.iPad.json` | `{"ids": […]}`: meals (`syncId` or else `id`) and weights this device has copied to Apple Health |
 | `favorites.json` | favorite meals |
 | `settings.json` | `targetDeficit` (kcal per day), `proteinPerKg`, `fatPerKg`, `targetWeight`, `language`, `cloudPro` |
 
@@ -223,9 +224,9 @@ It keeps a log of single meals in `iCloud Drive/Scriptable/ScriptPlate/`:
 - Each device writes only its own files, so iCloud has no conflicts to resolve.
 - Open the app once to create the folder, `settings.json` and `favorites.json`.
 
-**In the code:** `createStore()` returns the functions `add`, `logFavorite`, `update`, `remove`, `restore`, `addWeight`, `meals`, `totals`, `week`, `budget`, `ownExpenditure`, `review`, `suggest`, `overview`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `language`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
+**In the code:** `createStore()` returns the functions `add`, `logFavorite`, `update`, `resync`, `remove`, `restore`, `addWeight`, `meals`, `totals`, `week`, `budget`, `ownExpenditure`, `review`, `suggest`, `overview`, `pending`, `markSynced`, `saveHealth`, `runSync`, `settings`, `language`, `favorites`, `choices`, `product`, `exportCSV` and a few more.
 
-**From a shortcut:** *Run Script* with the input type *Dictionary or List (JSON)*. `op` is `add`, `update`, `delete`, `day`, `week`, `pending`, `synced`, `weight`, `health`, `barcode`, `choices`, `favorites`, `csv`, `model` or `status`:
+**From a shortcut:** *Run Script* with the input type *Dictionary or List (JSON)*. `op` is `add`, `update`, `resync`, `delete`, `day`, `week`, `pending`, `synced`, `weight`, `health`, `barcode`, `choices`, `favorites`, `csv`, `model` or `status`:
 
 ```json
 {"op": "add", "health": true, "meal": {"name": "Muesli", "kcal": 420, "p": 32, "f": 9, "c": 54}}

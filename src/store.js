@@ -280,7 +280,8 @@ function createStore(options = {}) {
     const { name, kcal, p, f, c, parts } = favorite;
     return add({ name, kcal, p, f, c, parts, src });
   }
-  // Values that are already in Apple Health stay unchanged there
+  // Values that are already in Apple Health stay unchanged there. Only a meal
+  // that moves to another day is copied again, with its new date.
   async function update(id, changes) {
     const old = await find(id);
     const now = clock();
@@ -291,11 +292,22 @@ function createStore(options = {}) {
       // Moved to another day: write the new line first, so nothing gets lost
       // if the second step fails
       meal.v += 1;
+      meal.health = false;
+      meal.syncId = newId("m_");  // the lists of copied meals still contain the old one
       await append(day, meal);
       await append(oldDay, { id, v: meal.v - 1, deleted: true, changed: meal.changed, dev: device });
     } else {
       await append(day, meal);
     }
+    return meal;
+  }
+  // Copies a meal again that is missing in Apple Health, e.g. because it was
+  // deleted there. Does nothing if it is already waiting.
+  async function resync(id) {
+    const old = await find(id);
+    if (!old.health && !(await syncedIds()).has(syncIdOf(old))) return old;
+    const meal = { ...old, v: (old.v || 1) + 1, changed: isoLocal(clock()), dev: device, health: false, syncId: newId("m_") };
+    await append(old.t.slice(0, 10), meal);
     return meal;
   }
   async function remove(id) {
@@ -447,10 +459,13 @@ function createStore(options = {}) {
     return device === "Mac" || x.dev === device || x.dev === "Mac" ||
       clock() - Date.parse(x.changed || x.t) > TAKEOVER_MIN * 60000;
   }
+  // The id of a meal in these lists. It differs from the id in the log after the
+  // meal was moved to another day or copied again.
+  const syncIdOf = (m) => m.syncId || m.id;
   async function pending() {
     const done = await syncedIds();
     const recent = await meals(shiftDay(today(), -HISTORY_DAYS), "9999-12-31");
-    return recent.filter((m) => !m.health && !done.has(m.id) && isMine(m));
+    return recent.filter((m) => !m.health && !done.has(syncIdOf(m)) && isMine(m));
   }
   async function markSynced(id) {
     if (!id) throw new Error("The id of the synced meal is missing");
@@ -585,7 +600,7 @@ function createStore(options = {}) {
     return {
       device, today: today(), from, week: w, weight, latestWeight: health.weight, waiting: waiting.length, targetDeficit, budget: left,
       settings: { targetDeficit, proteinPerKg, targetWeight, language, cloudPro },
-      meals: eaten.map((m) => ({ ...m, inHealth: m.health || done.has(m.id) })),
+      meals: eaten.map((m) => ({ ...m, inHealth: m.health || done.has(syncIdOf(m)) })),
       days: health.days.filter((d) => d.d >= from && d.d <= today()),
       own: await ownExpenditure(), known, ideas: suggest(known, left),
     };
@@ -693,6 +708,7 @@ function createStore(options = {}) {
           return reply;
         }
         case "update": reply.meal = await update(r.id, r.changes || {}); break;
+        case "resync": reply.meal = await resync(r.id); break;
         case "delete": reply.meal = await remove(r.id); break;
         case "day": reply.meals = await meals(r.day || today()); reply.totals = sum(reply.meals); break;
         case "week": reply.week = await week(); break;
@@ -700,7 +716,8 @@ function createStore(options = {}) {
         case "pending": {
           // "local" lets the shortcut check that it understood the time correctly
           const withLocal = (m) => ({ ...m, local: isoLocal(new Date(m.t)).slice(0, 16).replace("T", " ") });
-          reply.meals = (await pending()).map(withLocal);
+          // The shortcut sends this id back with "synced"
+          reply.meals = (await pending()).map((m) => withLocal({ ...m, id: syncIdOf(m) }));
           reply.weights = (await pendingWeights()).map(withLocal);
           reply.count = reply.meals.length;
           // "yes": only entries of today are waiting and the daily values are from
@@ -733,7 +750,7 @@ function createStore(options = {}) {
   }
 
   return {
-    device, root, today, clean: cleanFields, setup, add, logFavorite, update, remove, restore, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
+    device, root, today, clean: cleanFields, setup, add, logFavorite, update, resync, remove, restore, addWeight, pendingWeights, meals, totals, week, budget, healthDays, pending, markSynced, saveHealth, runSync,
     review, ownExpenditure, overview, settings, saveSettings, language, favorites, saveFavorite, removeFavorite, repeatable, suggest, choices, product, exportCSV, handle,
   };
 }

@@ -28,6 +28,10 @@ const TEXTS = {
     sources: { "ai": "AI estimate", "barcode": "Barcode", "favorite": "Favorite", "again": "Logged again" },
     healthTitle: "Apple Health still has the old values", healthDeleted: "Deleted here, but still in Apple Health",
     healthText: "Scriptable cannot change them. Open Health, search for Nutrition, and delete or correct energy, protein, fat and carbohydrates of this meal there. The 7-day balance uses the values from Health.",
+    resync: "Copy to Apple Health again", resyncDo: "Copy again", resyncDone: "Waiting for the next sync",
+    resyncText: "Only do this if the meal is missing in Apple Health, otherwise it counts twice there. The next sync copies it with its date.",
+    movedTitle: "Apple Health still has the meal on the old day",
+    movedText: "The next sync copies it to the new day. Scriptable cannot delete the old entry, so it would count twice. Open Health, search for Nutrition, and delete energy, protein, fat and carbohydrates of this meal on the old day.",
     openHealth: "Open Health", later: "Later",
     log: "Log", logAgain: "Log again", recent: "Last 7 days", noFavorites: "No favorites yet",
     noFavoritesHint: "Open a meal and tap the star.", removeFavorite: "Remove from favorites",
@@ -81,6 +85,10 @@ const TEXTS = {
     sources: { "ai": "KI-Schätzung", "barcode": "Barcode", "favorite": "Favorit", "again": "Nochmal eingetragen" },
     healthTitle: "In Apple Health stehen noch die alten Werte", healthDeleted: "Hier gelöscht, aber noch in Apple Health",
     healthText: "Scriptable kann sie nicht ändern. Öffne Health, suche nach Ernährung und lösche oder korrigiere dort Energie, Protein, Fett und Kohlenhydrate dieser Mahlzeit. Die 7-Tage-Bilanz rechnet mit den Werten aus Health.",
+    resync: "Erneut nach Apple Health übertragen", resyncDo: "Erneut übertragen", resyncDone: "Wartet auf den nächsten Abgleich",
+    resyncText: "Mach das nur, wenn die Mahlzeit in Apple Health fehlt, sonst zählt sie dort doppelt. Der nächste Abgleich überträgt sie mit ihrem Datum.",
+    movedTitle: "In Apple Health steht die Mahlzeit noch am alten Tag",
+    movedText: "Der nächste Abgleich überträgt sie auf den neuen Tag. Den alten Eintrag kann Scriptable nicht löschen, er würde also doppelt zählen. Öffne Health, suche nach Ernährung und lösche am alten Tag Energie, Protein, Fett und Kohlenhydrate dieser Mahlzeit.",
     openHealth: "Health öffnen", later: "Später",
     log: "Eintragen", logAgain: "Nochmal eintragen", recent: "Letzte 7 Tage", noFavorites: "Noch keine Favoriten",
     noFavoritesHint: "Öffne eine Mahlzeit und tippe auf den Stern.", removeFavorite: "Aus Favoriten entfernen",
@@ -492,6 +500,7 @@ function ui(START, T, SCALES, MAC) {
       ${fieldInputs(m)}
       ${timeAndParts(m.t.slice(0, 16), m.parts || [])}
       ${source ? `<p class="sub" style="margin-bottom:12px">${T.source}: ${source}</p>` : ""}
+      ${m.inHealth ? `<button class="btn" data-do="resyncSheet">${T.resync}</button>` : ""}
       <button class="btn red" data-do="removeDraft">${T.remove}</button>`);
     showRange();
   }
@@ -644,17 +653,22 @@ function ui(START, T, SCALES, MAC) {
   }
 
   // Apple Health keeps the old values: scripts and shortcuts cannot change them
-  function healthSheet(deleted) {
-    open(`<h2>${deleted ? T.healthDeleted : T.healthTitle}</h2><p>${T.healthText}</p><div class="btns">
+  function healthSheet({ deleted, moved } = {}) {
+    open(`<h2>${moved ? T.movedTitle : deleted ? T.healthDeleted : T.healthTitle}</h2><p>${moved ? T.movedText : T.healthText}</p><div class="btns">
       ${MAC ? "" : `<button class="btn main" data-do="health">${T.openHealth}</button>`}
       ${deleted ? `<button class="btn" data-do="undo" data-id="${esc(deleted)}">${T.undo}</button>` : ""}
       <button class="btn" data-do="close">${MAC ? T.close : T.later}</button></div>`);
+  }
+  function resyncSheet(m) {
+    open(`<h2>${T.resync}</h2><p><b>${nameOf(m)}</b>, ${esc(m.t.slice(0, 16).replace("T", " "))}, ${num(m.kcal)} kcal</p><p>${T.resyncText}</p><div class="btns">
+      <button class="btn main" data-do="resync" data-id="${esc(m.id)}">${T.resyncDo}</button>
+      <button class="btn" data-do="close">${T.close}</button></div>`);
   }
   // Without a question, but it can be undone: in the toast, or in the sheet that covers it
   function remove(m) {
     close();
     send("delete", { id: m.id, quiet: m.inHealth });
-    if (m.inHealth) healthSheet(m.id);
+    if (m.inHealth) healthSheet({ deleted: m.id });
   }
   const portionText = () => {
     const x = draft.known;
@@ -750,13 +764,17 @@ function ui(START, T, SCALES, MAC) {
     edit: (d) => editSheet(d.id),
     remove: (d) => { const m = S.meals.find((x) => x.id === d.id); if (m) remove(m); },
     removeDraft: () => remove(draft.meal),
+    resyncSheet: () => resyncSheet(draft.meal),
+    resync: (d) => { close(); send("resync", { id: d.id }); },
     undo: (d) => { close(); $("toast").hidden = true; send("restore", { id: d.id }); },
     save: () => {
       const m = draft.meal, change = changes();
       close();
       if (!Object.keys(change).length) return;
       send("update", { id: m.id, changes: change });
-      if (m.inHealth && ["kcal", "p", "f", "c", "t"].some((k) => k in change)) healthSheet();
+      if (m.inHealth && ["kcal", "p", "f", "c", "t"].some((k) => k in change)) {
+        healthSheet({ moved: "t" in change && change.t.slice(0, 10) !== m.t.slice(0, 10) });
+      }
     },
     star: (d, button) => {
       const on = button.getAttribute("aria-pressed") !== "true", name = $("name").value.trim() || T.meal;
@@ -1046,6 +1064,7 @@ async function main() {
       await sync();
     },
     update: ({ id, changes }) => write({ op: "update", id, changes }, T.saved),
+    resync: ({ id }) => write({ op: "resync", id }, T.resyncDone),
     // "quiet": the page shows a sheet with the undo button instead of the toast
     async delete({ id, quiet }) {
       const reply = await store.handle({ op: "delete", id });

@@ -121,6 +121,46 @@ await test("moves a meal to another day and back", async () => {
   equal((await phone.meals("2026-11-30")).length, 0, "gone from the other day");
 });
 
+await test("copies a meal again after it was moved to another day", async () => {
+  const phone = storeOn("iPhone"), mac = storeOn("Mac");
+  const waiting = async () => (await phone.handle({ op: "pending" })).meals;
+  const direct = await phone.add(curry, { health: true });   // written by the shortcut
+  const synced = await phone.add(bar);                       // copied by the sync
+  await phone.handle({ op: "synced", id: synced.id });
+  await phone.update(direct.id, { t: "2026-12-18T09:00:00", kcal: 700 });
+  equal((await waiting()).length, 0, "same day: stays as it is");
+
+  await phone.update(direct.id, { t: "2026-12-17T12:00:00" });
+  await mac.update(synced.id, { t: "2026-12-16T12:00:00" });
+  equal((await waiting()).map((m) => [m.name, m.local]), [[bar.name, "2026-12-16 12:00"], [curry.name, "2026-12-17 12:00"]], "both wait");
+  equal((await phone.overview()).meals.map((m) => [m.id, m.inHealth]), [[synced.id, false], [direct.id, false]], "same id in the log");
+  for (const m of await waiting()) await phone.handle({ op: "synced", id: m.id });
+  equal([(await waiting()).length, (await phone.overview()).meals.every((m) => m.inHealth)], [0, true], "copied once");
+
+  await phone.update(synced.id, { name: "Riegel" });
+  equal((await waiting()).length, 0, "later change on the same day");
+  await phone.restore(await phone.remove(synced.id));
+  equal((await waiting()).length, 0, "undone deletion");
+  await phone.update(synced.id, { t: "2026-12-18T12:00:00" });
+  equal((await waiting()).length, 1, "moved back");
+});
+
+await test("copies a meal again that is missing in Health", async () => {
+  const phone = storeOn("iPhone");
+  const pending = async () => (await phone.handle({ op: "pending" })).meals;
+  const meal = await phone.add({ ...bar, t: "2026-12-16T12:00:00" }, { health: true });
+  const reply = await phone.handle({ op: "resync", id: meal.id });
+  equal([reply.ok, reply.next, reply.meal.id], [true, "sync", meal.id], "waits");
+  await phone.handle({ op: "resync", id: meal.id });   // second tap
+  const waiting = await pending();
+  equal(waiting.map((m) => [m.name, m.kcal, m.local]), [[bar.name, 180, "2026-12-16 12:00"]], "once, same day");
+  await phone.handle({ op: "synced", id: waiting[0].id });
+  equal((await pending()).length, 0, "copied");
+  await phone.handle({ op: "resync", id: meal.id });
+  equal((await pending()).length, 1, "works again after the sync");
+  equal((await phone.meals("2026-12-16")).length, 1, "one meal in the log");
+});
+
 await test("keeps the rest of a day with a damaged line", async () => {
   const phone = storeOn("iPhone");
   await phone.add(bar);
